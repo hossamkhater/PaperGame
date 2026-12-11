@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import {
+  formatConquestDisplayPercent,
+  VICTORY_PERCENT_EPSILON,
+} from '../core/game/constants';
 import type { GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
 import { resolvePlayerColor } from '../core/render/palette';
 import type { Session2PTally } from './MatchHud';
@@ -16,6 +20,18 @@ export interface EndMatchSummary {
   p1Percent: number;
   p1ConqueredNames: string[];
   p1ConqueredPinIds: string[];
+  /** 1P banked credit BEFORE this attempt */
+  initialBankedPercent: number;
+  /** 1P attempt percentage earned during this attempt (pre-clear snapshot on elimination) */
+  attemptPercentEarned: number;
+  /** 1P combined banked total after this attempt (0..100) */
+  newBankedTotalPercent: number;
+  /** Total attempts used for this arena after this attempt */
+  totalAttempts: number;
+  /** ONLY pins newly conquered during THIS attempt */
+  attemptNewPinNames: string[];
+  attemptNewPinIds: string[];
+  isCompletedReplay?: boolean;
   p2Name?: string;
   p2ColorId?: string;
   p2Percent?: number;
@@ -61,6 +77,7 @@ export default function EndMatchOverlay({
       ) {
         return;
       }
+      if (e.repeat) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         onRematch();
@@ -73,6 +90,16 @@ export default function EndMatchOverlay({
   const isVictory = summary.phase === 'VICTORY';
   const is2P = summary.mode === '2p' || summary.phase === 'ROUND_OVER';
   const pinTerm = summary.isFullEgypt ? 'العواصم' : 'المراكز';
+  const earnedDisplay = formatConquestDisplayPercent(summary.attemptPercentEarned);
+  const totalDisplay = isVictory
+    ? 100
+    : formatConquestDisplayPercent(summary.newBankedTotalPercent);
+  const hasFullBanked = isVictory || summary.newBankedTotalPercent >= VICTORY_PERCENT_EPSILON;
+  const prevBankedWidth = Math.max(0, Math.min(100, summary.initialBankedPercent));
+  const earnedWidth = Math.max(
+    0,
+    Math.min(100 - prevBankedWidth, summary.attemptPercentEarned),
+  );
 
   let headline = 'انتهت الجولة!';
   if (isVictory) {
@@ -86,7 +113,7 @@ export default function EndMatchOverlay({
       headline = 'تعادل مثير! 🤝';
     }
   } else {
-    headline = 'حاول مرة أخرى! 💪';
+    headline = summary.attemptPercentEarned > 0 ? 'أحسنت! رصيد جديد 💪' : 'انتهت المحاولة! 💪';
   }
 
   return (
@@ -184,32 +211,67 @@ export default function EndMatchOverlay({
             </div>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl bg-sky-50 p-3">
-              <div className="text-xs font-bold text-sky-700">نسبة السيطرة</div>
-              <div className="mt-0.5 text-2xl font-black text-sky-950">
-                {summary.p1Percent.toFixed(1)}%
+          <div className="mt-4 space-y-3">
+            {/* Two-Segment Banked Summary Bar */}
+            <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/90 p-3 text-right">
+              <div className="flex items-center justify-between gap-2 text-xs font-black">
+                <span
+                  data-testid="attempt-earned-percent"
+                  className="rounded-lg bg-[#007BFF]/15 px-2 py-0.5 text-[#0055B8]"
+                >
+                  +{earnedDisplay}% هذه المحاولة
+                </span>
+                <span
+                  data-testid="attempt-total-percent"
+                  className={hasFullBanked ? 'text-[#009E36]' : 'text-slate-900'}
+                >
+                  الإجمالي: {totalDisplay}%{hasFullBanked ? ' ✓' : ''}
+                </span>
+              </div>
+              <div className="mt-2 flex h-3 w-full overflow-hidden rounded-full border border-slate-200 bg-white">
+                <div
+                  className="h-full bg-[#009E36]"
+                  style={{ width: `${isVictory ? 100 : prevBankedWidth}%` }}
+                />
+                {!isVictory && (
+                  <div
+                    className="h-full bg-[#4ADE80]"
+                    style={{ width: `${earnedWidth}%` }}
+                  />
+                )}
               </div>
             </div>
-            <div className="rounded-2xl bg-amber-50 p-3">
-              <div className="text-xs font-bold text-amber-700">
-                {summary.isFullEgypt ? 'العواصم المفتوحة' : 'المراكز المفتوحة'}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl bg-sky-50 p-3">
+                <div className="text-xs font-bold text-sky-700">المحاولات</div>
+                <div className="mt-0.5 text-2xl font-black text-sky-950">
+                  {summary.totalAttempts}
+                </div>
               </div>
-              <div className="mt-0.5 text-2xl font-black text-amber-950">
-                {summary.p1ConqueredNames.length}/{summary.totalPins}
+              <div className="rounded-2xl bg-amber-50 p-3">
+                <div className="text-xs font-bold text-amber-700">
+                  {summary.isFullEgypt ? 'العواصم المفتوحة' : 'المراكز المفتوحة'}
+                </div>
+                <div className="mt-0.5 text-2xl font-black text-amber-950">
+                  {summary.p1ConqueredPinIds.length}/{summary.totalPins}
+                  {summary.p1ConqueredPinIds.length >= summary.totalPins ? ' ✓' : ''}
+                </div>
               </div>
             </div>
           </div>
         )}
 
-        {/* Newly Conquered Centers Badges */}
-        {summary.p1ConqueredNames.length > 0 && (
-          <div className="mt-3 text-right">
+        {/* Newly Conquered Centers in THIS Attempt Only (1P) or Round Pins (2P) */}
+        {!is2P && summary.attemptNewPinNames.length > 0 && (
+          <div data-testid="attempt-new-pins" className="mt-3 text-right">
             <div className="mb-1.5 text-xs font-bold text-slate-500">
-              المراكز والمدن المفتوحة:
+              {summary.isFullEgypt
+                ? `عواصم جديدة في هذه المحاولة (${summary.attemptNewPinNames.length}):`
+                : `مراكز جديدة في هذه المحاولة (${summary.attemptNewPinNames.length}):`}
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {summary.p1ConqueredNames.slice(0, 8).map((name) => (
+              {summary.attemptNewPinNames.slice(0, 8).map((name) => (
                 <span
                   key={name}
                   className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900"
@@ -217,9 +279,9 @@ export default function EndMatchOverlay({
                   ✓ {name}
                 </span>
               ))}
-              {summary.p1ConqueredNames.length > 8 && (
+              {summary.attemptNewPinNames.length > 8 && (
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
-                  +{summary.p1ConqueredNames.length - 8}
+                  +{summary.attemptNewPinNames.length - 8}
                 </span>
               )}
             </div>
@@ -230,18 +292,20 @@ export default function EndMatchOverlay({
         <div className="mt-6 flex gap-2.5">
           <button
             type="button"
+            data-testid="rematch-button"
             disabled={!canQuickRestart}
             onClick={onRematch}
             className="min-h-[48px] flex-1 rounded-2xl bg-emerald-500 px-4 py-3 text-base font-black text-white shadow-md transition hover:bg-emerald-600 active:scale-[0.98] disabled:opacity-60"
           >
-            جولة جديدة
+            {is2P ? 'جولة جديدة' : isVictory ? 'إعادة اللعب' : 'محاولة جديدة'}
           </button>
           <button
             type="button"
+            data-testid="exit-atlas-button"
             onClick={onExit}
             className="min-h-[48px] flex-1 rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-base font-black text-slate-700 transition hover:bg-slate-100 active:scale-[0.98]"
           >
-            العودة
+            العودة للأطلس
           </button>
         </div>
       </div>

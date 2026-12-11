@@ -12,11 +12,14 @@ import {
   BASE_SPEED_CELLS_PER_SEC,
   BOT_HUMAN_TERRITORY_BUFFER_CELLS,
   BOT_RESPAWN_DELAY_SEC,
+  computeAttemptPercent,
+  computeAttemptStars,
   FIXED_DT,
+  formatConquestDisplayPercent,
   HEAD_RADIUS_CELLS,
-  RESPAWN_INVULN_SEC,
   ROUND_OVER_DELAY_SEC,
   STARTING_BASE_RADIUS_CELLS,
+  VICTORY_PERCENT_EPSILON,
 } from './constants';
 import { computeAdaptiveBotCount, createEngine, type GameEngine } from './engine';
 import type { GameEvent, PlayerSlot } from './types';
@@ -127,92 +130,79 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     expect(p1.trailCells.length).toBe(0);
   });
 
-  it('earns city/markaz pins only through capture (0 at tick 0) and preserves conqueredPinIds after same-match respawn', () => {
-    // Pick an interior Qalyubia pin with generous wallDist
-    const targetPin = [...qalyubiaMask.pins].sort((a, b) => b.wallDist - a.wallDist)[0];
+  it('pre-conquered pins count toward total, do not re-fire PIN_CONQUERED, and are excluded from attemptNewPinIds', () => {
+    const sortedPins = [...qalyubiaMask.pins].sort((a, b) => b.wallDist - a.wallDist);
+    const prePin = sortedPins[0];
+    const newPin = sortedPins[1];
 
     const engine = createEngine(
       {
         arenaMask: qalyubiaMask,
-        mode: '2p',
+        mode: '1p',
         difficulty: 'easy',
-        humans: [
-          { slot: 1, name: 'مستكشف', colorId: 'blue' },
-          { slot: 2, name: 'منافس', colorId: 'red' },
-        ],
+        humans: [{ slot: 1, name: 'مستكشف', colorId: 'blue' }],
         seed: 202,
+        initialConqueredPinIds: [prePin.id],
       },
       {
         botCountOverride: 0,
         spawnOverrides: {
-          1: { gridX: targetPin.gridX - 7, gridY: targetPin.gridY, angle: 0 },
-          2: { gridX: targetPin.gridX - 18, gridY: targetPin.gridY - 12, angle: 0 },
+          1: { gridX: prePin.gridX - 7, gridY: prePin.gridY, angle: 0 },
         },
       },
     );
 
     const p1 = engine.getHuman(1)!;
-    // Guaranteed 0 pins at tick 0
-    expect(p1.conqueredPinIds).toEqual([]);
+    // Pre-conquered pin is present immediately on tick 0, while attemptNewPinIds starts empty
+    expect(p1.conqueredPinIds).toEqual([prePin.id]);
+    expect(p1.attemptNewPinIds).toEqual([]);
+    expect(engine.getSnapshot().preConqueredPinIds).toEqual([prePin.id]);
 
-    // Drive a loop enclosing targetPin strictly via setHumanInput while P2 stays safely looping away
-    const cs = qalyubiaMask.cellSize;
-    const waypoints: [number, number][] = [
-      [targetPin.gridX - 7, targetPin.gridY - 5],
-      [targetPin.gridX + 5, targetPin.gridY - 5],
-      [targetPin.gridX + 5, targetPin.gridY + 5],
-      [targetPin.gridX - 7, targetPin.gridY + 5],
-      [targetPin.gridX - 7, targetPin.gridY],
-    ];
-    const events: GameEvent[] = [];
-    let wp = 0;
-    for (let t = 0; t < 900 && wp < waypoints.length; t++) {
-      const [tx, ty] = waypoints[wp];
-      const dx = (tx + 0.5) * cs - p1.x;
-      const dy = (ty + 0.5) * cs - p1.y;
-      if (Math.hypot(dx, dy) < cs * 0.75) {
-        wp++;
-        continue;
-      }
-      engine.setHumanInput(1, { dx, dy });
-      engine.setHumanInput(2, { targetAngle: (t * 0.14) % (Math.PI * 2) });
-      events.push(...engine.step(FIXED_DT));
-    }
-
-    const pinEvents = events.filter(
-      (e) => e.type === 'PIN_CONQUERED' && e.pinId === targetPin.id,
-    );
-    expect(pinEvents).toHaveLength(1);
-    expect(p1.conqueredPinIds).toContain(targetPin.id);
-
-    // Drive P1 straight east out of its territory to expose a long trail, while P2 aims cleanly
-    // at P1's exposed trail midpoint (avoiding P1's head) to trigger a rival_trail elimination & respawn!
-    const respawnEvents: GameEvent[] = [];
-    const p2 = engine.getHuman(2)!;
-    for (let t = 0; t < 600; t++) {
-      engine.setHumanInput(1, { targetAngle: 0 });
-      if (p1.trailCells.length >= 3) {
-        const targetIdx = p1.trailCells[Math.floor(p1.trailCells.length / 2)];
-        const tx = ((targetIdx % qalyubiaMask.width) + 0.5) * cs;
-        const ty = (Math.floor(targetIdx / qalyubiaMask.width) + 0.5) * cs;
-        engine.setHumanInput(2, { dx: tx - p2.x, dy: ty - p2.y });
-      } else {
-        // Hold P2 slightly north of P1's east-bound line until P1's trail is exposed
-        engine.setHumanInput(2, { dx: p1.x + cs * 4 - p2.x, dy: p1.y - cs * 8 - p2.y });
-      }
-      respawnEvents.push(...engine.step(FIXED_DT));
-      if (respawnEvents.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 1)) {
-        break;
-      }
-    }
-
+    // Drive a loop enclosing prePin -> MUST NOT re-fire PIN_CONQUERED or enter attemptNewPinIds
+    const preEvents = driveHumanWaypoints(engine, 1, [
+      [prePin.gridX - 7, prePin.gridY - 5],
+      [prePin.gridX + 5, prePin.gridY - 5],
+      [prePin.gridX + 5, prePin.gridY + 5],
+      [prePin.gridX - 7, prePin.gridY + 5],
+      [prePin.gridX - 7, prePin.gridY],
+    ]);
     expect(
-      respawnEvents.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 1),
-    ).toBe(true);
-    expect(p1.alive).toBe(true);
-    expect(engine.getPhase()).toBe('PLAYING');
-    // Conquered pin MUST remain permanently preserved after respawn
-    expect(p1.conqueredPinIds).toContain(targetPin.id);
+      preEvents.filter((e) => e.type === 'PIN_CONQUERED' && e.pinId === prePin.id),
+    ).toHaveLength(0);
+    expect(p1.attemptNewPinIds).toEqual([]);
+
+    // Now start a second engine around newPin (still with prePin pre-conquered) and capture newPin
+    const engine2 = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'مستكشف', colorId: 'blue' }],
+        seed: 203,
+        initialConqueredPinIds: [prePin.id],
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: newPin.gridX - 7, gridY: newPin.gridY, angle: 0 },
+        },
+      },
+    );
+    const p1b = engine2.getHuman(1)!;
+    const newEvents = driveHumanWaypoints(engine2, 1, [
+      [newPin.gridX - 7, newPin.gridY - 5],
+      [newPin.gridX + 5, newPin.gridY - 5],
+      [newPin.gridX + 5, newPin.gridY + 5],
+      [newPin.gridX - 7, newPin.gridY + 5],
+      [newPin.gridX - 7, newPin.gridY],
+    ]);
+    expect(
+      newEvents.filter((e) => e.type === 'PIN_CONQUERED' && e.pinId === newPin.id),
+    ).toHaveLength(1);
+    expect(p1b.conqueredPinIds).toContain(prePin.id);
+    expect(p1b.conqueredPinIds).toContain(newPin.id);
+    expect(p1b.attemptNewPinIds).toEqual([newPin.id]);
+    expect(p1b.attemptNewPinIds).not.toContain(prePin.id);
   });
 
   it('does NOT eliminate the player when crossing own active trail, keeping trail active until closing territory', () => {
@@ -335,13 +325,13 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     expect(qalyubiaMask.cells[curCellY * w + curCellX]).not.toBe(WALL_CELL);
   });
 
-  it('keeps 1P Easy extra-life protection and immediately respawns human in the same ongoing match even after losing final life', () => {
+  it('snapshots live attemptPercent immediately BEFORE clearing territory on 1P elimination and ends attempt via ROUND_OVER_DELAY -> GAME_OVER', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
     const engine = createEngine(
       {
         arenaMask: qalyubiaMask,
         mode: '1p',
-        difficulty: 'medium', // starts with 1 life -> tests immediate same-match respawn on elimination
+        difficulty: 'easy', // Unlimited attempts (no 3-heart in-match respawn!)
         humans: [{ slot: 1, name: 'طفل', colorId: 'red' }],
         seed: 505,
       },
@@ -349,112 +339,104 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
         botCountOverride: 1,
         spawnOverrides: {
           1: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
-          2: { gridX: anchor.x + 8, gridY: anchor.y, angle: Math.PI },
+          2: { gridX: anchor.x + 12, gridY: anchor.y, angle: Math.PI },
         },
         stampBaseAt: [
-          // Give Bot 2 a larger base so head-on outside territory eliminates P1
-          { entityId: 2, gridX: anchor.x + 12, gridY: anchor.y, radiusCells: 4 },
+          // Give P1 extra captured territory so live attemptPercent > 0 before death
+          { entityId: 1, gridX: anchor.x - 4, gridY: anchor.y, radiusCells: 4 },
+          // Give Bot 2 an even larger base so head-on outside territory eliminates P1
+          { entityId: 2, gridX: anchor.x + 18, gridY: anchor.y, radiusCells: 6 },
         ],
       },
     );
 
     const p1 = engine.getHuman(1)!;
-    const bot = engine.getEntityById(2)!;
-    const botOwnedBefore = bot.ownedCells;
+    const expectedAttemptPctBeforeDeath = p1.attemptPercent;
+    expect(expectedAttemptPctBeforeDeath).toBeGreaterThan(0.3);
 
     engine.setHumanInput(1, { targetAngle: 0 });
     const events: GameEvent[] = [];
-    for (let t = 0; t < 180; t++) {
+    for (let t = 0; t < 240; t++) {
       events.push(...engine.step(FIXED_DT));
-      if (events.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 1)) {
-        break;
-      }
+      if (engine.getPhase() === 'ROUND_OVER_DELAY') break;
     }
 
-    // P1 was eliminated AND immediately respawned in the SAME ongoing match without ending it!
-    expect(
-      events.some((e) => e.type === 'ELIMINATION' && e.victimId === 1),
-    ).toBe(true);
-    expect(
-      events.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 1),
-    ).toBe(true);
-    expect(engine.getPhase()).toBe('PLAYING');
-    expect(p1.alive).toBe(true);
-    expect(p1.invulnerableTimer).toBeCloseTo(RESPAWN_INVULN_SEC, 1);
-    expect(p1.ownedCells).toBeGreaterThanOrEqual(9);
-    // Bot stays alive and keeps its territory uninterrupted
-    expect(bot.alive).toBe(true);
-    expect(bot.ownedCells).toBeGreaterThanOrEqual(botOwnedBefore);
+    expect(events.some((e) => e.type === 'ELIMINATION' && e.victimId === 1)).toBe(true);
+    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
+    expect(p1.alive).toBe(false);
+    // Territory was cleared AFTER snapshotting preDeathAttemptPercent!
+    expect(p1.ownedCells).toBe(0);
+    expect(engine.getPreDeathAttemptPercent()).toBeCloseTo(
+      expectedAttemptPctBeforeDeath,
+      4,
+    );
+
+    const delayTicks = Math.ceil(ROUND_OVER_DELAY_SEC / FIXED_DT) + 2;
+    for (let t = 0; t < delayTicks; t++) {
+      engine.step(FIXED_DT);
+    }
+    expect(engine.getPhase()).toBe('GAME_OVER');
+    expect(engine.step(FIXED_DT)).toEqual([]);
   });
 
-  it('handles zero_territory in 1P Easy by respawning with a fresh base at wallDist >= 4 (lives 3 -> 2)', () => {
+  it('snapshots 0% preDeathAttemptPercent on 1P zero_territory elimination and ends attempt cleanly', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
 
-    // Pre-stamp a U-shaped bot fortress around P1's base, leaving a small 2-cell doorway on the east side
-    // where Bot 2 starts heading south straight across the doorway into its own territory, closing the loop
-    // around P1's entire base -> triggers zero_territory on P1!
-    const fortressStamps: { entityId: number; gridX: number; gridY: number; radiusCells?: number }[] = [];
-    // Top wall (y = anchor.y - 5)
-    for (let x = anchor.x - 5; x <= anchor.x + 5; x += 2) {
-      fortressStamps.push({ entityId: 2, gridX: x, gridY: anchor.y - 5, radiusCells: 1 });
+    const fortressStamps: { entityId: number; gridX: number; gridY: number; radiusCells?: number }[] = [
+      // Radius-3 inner base so P1 stays strictly inside own territory while circling (zero exposed trail)
+      { entityId: 1, gridX: anchor.x, gridY: anchor.y, radiusCells: 3 },
+    ];
+    for (let x = anchor.x - 6; x <= anchor.x + 6; x += 2) {
+      fortressStamps.push({ entityId: 2, gridX: x, gridY: anchor.y - 6, radiusCells: 1 });
+      fortressStamps.push({ entityId: 2, gridX: x, gridY: anchor.y + 6, radiusCells: 1 });
     }
-    // Bottom wall (y = anchor.y + 5)
-    for (let x = anchor.x - 5; x <= anchor.x + 5; x += 2) {
-      fortressStamps.push({ entityId: 2, gridX: x, gridY: anchor.y + 5, radiusCells: 1 });
+    for (let y = anchor.y - 5; y <= anchor.y + 5; y += 2) {
+      fortressStamps.push({ entityId: 2, gridX: anchor.x - 6, gridY: y, radiusCells: 1 });
     }
-    // West wall (x = anchor.x - 5)
-    for (let y = anchor.y - 4; y <= anchor.y + 4; y += 2) {
-      fortressStamps.push({ entityId: 2, gridX: anchor.x - 5, gridY: y, radiusCells: 1 });
-    }
-    // Partial east walls leaving a clean doorway at y = anchor.y - 1 .. anchor.y + 1
-    fortressStamps.push({ entityId: 2, gridX: anchor.x + 5, gridY: anchor.y - 4, radiusCells: 1 });
-    fortressStamps.push({ entityId: 2, gridX: anchor.x + 5, gridY: anchor.y + 4, radiusCells: 1 });
+    // East wall with a narrow 3-cell doorway at y = anchor.y - 1 .. anchor.y + 1
+    fortressStamps.push({ entityId: 2, gridX: anchor.x + 6, gridY: anchor.y - 5, radiusCells: 1 });
+    fortressStamps.push({ entityId: 2, gridX: anchor.x + 6, gridY: anchor.y - 3, radiusCells: 1 });
+    fortressStamps.push({ entityId: 2, gridX: anchor.x + 6, gridY: anchor.y + 3, radiusCells: 1 });
+    fortressStamps.push({ entityId: 2, gridX: anchor.x + 6, gridY: anchor.y + 5, radiusCells: 1 });
 
     const engine = createEngine(
       {
         arenaMask: qalyubiaMask,
         mode: '1p',
         difficulty: 'easy',
-        humans: [{ slot: 1, name: 'طفل', colorId: 'crimson' }],
+        humans: [{ slot: 1, name: 'طفل', colorId: 'red' }],
         seed: 616,
       },
       {
         botCountOverride: 1,
         spawnOverrides: {
           1: { gridX: anchor.x, gridY: anchor.y, angle: Math.PI },
-          // Bot starts at top of east doorway heading south across the 3-cell gap into bottom east wall
-          2: { gridX: anchor.x + 5, gridY: anchor.y - 3, angle: Math.PI / 2 },
+          2: { gridX: anchor.x + 6, gridY: anchor.y - 2, angle: Math.PI / 2 },
         },
         stampBaseAt: fortressStamps,
       },
     );
 
     const p1 = engine.getHuman(1)!;
-    expect(p1.livesRemaining).toBe(3);
-
-    // Keep P1 turning gently inside its own base so its trail is NOT exposed (pure zero_territory trigger)
     const events: GameEvent[] = [];
     for (let t = 0; t < 180; t++) {
-      engine.setHumanInput(1, { targetAngle: (t * 0.15) % (Math.PI * 2) });
+      // Smooth heading well inside max human turn rate -> circles cleanly inside own radius-3 base
+      engine.setHumanInput(1, { targetAngle: p1.angle + 0.08 });
       events.push(...engine.step(FIXED_DT));
-      if (events.some((e) => e.type === 'PLAYER_RESPAWN')) break;
+      if (engine.getPhase() === 'ROUND_OVER_DELAY') break;
     }
 
-    const respawnEv = events.find((e) => e.type === 'PLAYER_RESPAWN');
-    expect(respawnEv).toBeDefined();
-    expect(p1.alive).toBe(true);
-    expect(p1.livesRemaining).toBe(2);
-    expect(p1.invulnerableTimer).toBeCloseTo(RESPAWN_INVULN_SEC, 1);
-    expect(p1.ownedCells).toBeGreaterThanOrEqual(9);
-    const rx = Math.floor(p1.x / qalyubiaMask.cellSize);
-    const ry = Math.floor(p1.y / qalyubiaMask.cellSize);
-    expect(qalyubiaMask.wallDist[ry * qalyubiaMask.width + rx]).toBeGreaterThanOrEqual(4);
+    expect(
+      events.some(
+        (e) => e.type === 'ELIMINATION' && e.victimId === 1 && e.reason === 'zero_territory',
+      ),
+    ).toBe(true);
+    expect(p1.alive).toBe(false);
+    expect(engine.getPreDeathAttemptPercent()).toBe(0);
+    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
   });
 
-  it('eliminates rival on zero_territory or captured rival_trail when P1 encloses P2 in 2P', () => {
-    // Use 2P-like setup? No — verify zero_territory specifically on 1P Easy by having a bot
-    // or verify in 2P + 1P Easy! For 1P Easy zero_territory, stamp P1 as a tiny 1-cell territory
-    // adjacent to a bot that closes a loop, OR test via TerritoryGrid + 2P P1 stealing all of P2's base!
+  it('eliminates rival on zero_territory or captured rival_trail when P1 encloses P2 in 2P and ends the round decisively', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
     const engine = createEngine(
       {
@@ -462,8 +444,8 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
         mode: '2p',
         difficulty: 'medium',
         humans: [
-          { slot: 1, name: 'اللاعب ١', colorId: 'crimson' },
-          { slot: 2, name: 'اللاعب ٢', colorId: 'cobalt' },
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
         ],
         seed: 606,
       },
@@ -477,10 +459,6 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     );
 
     const p2 = engine.getHuman(2)!;
-    // Keep P2 circling safely inside its own tiny base? No, P2 moves forward so steer P2 east-outward?
-    // Even simpler: steer P2 in a tight circle right outside/near its base while P1 encloses all of P2's base!
-    // Actually P1 drives a loop enclosing P2's base while P2 travels east along y = anchor.y (still inside the loop!)
-    // so P1's capture covers BOTH P2's base (zero_territory) and/or P2's exposed trail (rival_trail)!
     const events: GameEvent[] = [];
     const waypoints: [number, number][] = [
       [anchor.x - 10, anchor.y - 8],
@@ -502,15 +480,8 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
         wpIdx++;
       }
       engine.setHumanInput(1, { dx, dy });
-
-      // Keep P2 turning in a small circle centered around (anchor.x + 1, anchor.y)
-      const angle2 = (t * 0.12) % (Math.PI * 2);
-      engine.setHumanInput(2, { targetAngle: angle2 });
-
+      engine.setHumanInput(2, { targetAngle: (t * 0.12) % (Math.PI * 2) });
       events.push(...engine.step(FIXED_DT));
-      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) {
-        break;
-      }
     }
 
     const elim = events.find((e) => e.type === 'ELIMINATION' && e.victimId === 2);
@@ -518,15 +489,11 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     expect(['rival_trail', 'zero_territory']).toContain(
       elim!.type === 'ELIMINATION' ? elim!.reason : '',
     );
-    // P2 immediately respawns in the same ongoing match without ending P1's game
-    expect(
-      events.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 2),
-    ).toBe(true);
-    expect(p2.alive).toBe(true);
-    expect(engine.getPhase()).toBe('PLAYING');
+    expect(p2.alive).toBe(false);
+    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
   });
 
-  it('handles 2P rival trail-cut with immediate same-match respawn for victim while winner keeps playing, and ends only on victory', () => {
+  it('ends 2P split-screen round decisively on first human elimination with ROUND_OVER_DELAY freeze and zero banked credit', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
     const engine = createEngine(
       {
@@ -538,7 +505,7 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
           { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
         ],
         seed: 707,
-        victoryThresholds: { governoratePercent: 0.7 },
+        initialBankedPercent: 50, // MUST be ignored in 2P
       },
       {
         botCountOverride: 0,
@@ -549,29 +516,23 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
       },
     );
 
+    expect(engine.getSnapshot().initialBankedPercent).toBe(0);
     const p1 = engine.getHuman(1)!;
     const p2 = engine.getHuman(2)!;
-    const p1OwnedBefore = p1.ownedCells;
     const events: GameEvent[] = [];
 
-    // P2 heads east leaving a long exposed trail; P1 heads straight south to cut P2's trail
     engine.setHumanInput(1, { targetAngle: Math.PI / 2 });
     engine.setHumanInput(2, { targetAngle: 0 });
 
     for (let t = 0; t < 200; t++) {
       events.push(...engine.step(FIXED_DT));
-      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) {
-        break;
-      }
+      if (engine.getPhase() === 'ROUND_OVER_DELAY') break;
     }
 
-    // Match MUST stay PLAYING — P1 continues uninterrupted while P2 instantly respawns!
-    expect(engine.getPhase()).toBe('PLAYING');
+    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
+    expect(p2.alive).toBe(false);
     expect(p1.alive).toBe(true);
-    expect(p1.ownedCells).toBe(p1OwnedBefore);
     expect(p1.eliminations).toBe(1);
-    expect(p2.alive).toBe(true);
-    expect(p2.invulnerableTimer).toBeCloseTo(RESPAWN_INVULN_SEC, 1);
     expect(
       events.some(
         (e) =>
@@ -581,27 +542,18 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
           e.reason === 'rival_trail',
       ),
     ).toBe(true);
-    expect(
-      events.some((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 2),
-    ).toBe(true);
 
-    // Verify 2P victory still triggers ROUND_OVER_DELAY movement freeze -> ROUND_OVER winnerSlot = 1
-    const winEvents = driveHumanWaypoints(engine, 1, [
-      [anchor.x + 6, anchor.y - 4],
-      [anchor.x + 14, anchor.y - 4],
-      [anchor.x + 14, anchor.y - 12],
-      [anchor.x + 6, anchor.y - 11],
-    ]);
-    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
+    // Verify STRICT movement freeze during ROUND_OVER_DELAY (0.6s)
     const frozenX = p1.x;
     const frozenY = p1.y;
     engine.setHumanInput(1, { targetAngle: 0 });
-    const delayEvents: GameEvent[] = [...winEvents];
+    const delayEvents: GameEvent[] = [];
     for (let t = 0; t < 25; t++) {
       delayEvents.push(...engine.step(FIXED_DT));
       expect(p1.x).toBe(frozenX);
       expect(p1.y).toBe(frozenY);
     }
+
     const remainingTicks = Math.ceil(ROUND_OVER_DELAY_SEC / FIXED_DT) + 5;
     for (let t = 0; t < remainingTicks; t++) {
       delayEvents.push(...engine.step(FIXED_DT));
@@ -615,7 +567,7 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     }
   });
 
-  it('resolves head-on collision (< 2 * headRadius) with defender-wins tie-break and immediate same-match respawn for intruder', () => {
+  it('resolves 2P head-on collision (< 2 * headRadius) with defender-wins tie-break inside own territory', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
     const engine = createEngine(
       {
@@ -631,14 +583,11 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
       {
         botCountOverride: 0,
         spawnOverrides: {
-          // P1 starts at west edge of its expanded territory; P2 starts outside heading straight into P1
           1: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
           2: { gridX: anchor.x + 8, gridY: anchor.y, angle: Math.PI },
         },
         stampBaseAt: [
-          // Expand P1's territory east to anchor.x + 4 so collision occurs inside P1's own territory
           { entityId: 1, gridX: anchor.x + 2, gridY: anchor.y, radiusCells: 2 },
-          // Give P2 a larger base elsewhere so P2 has MORE ownedCells — proving defender rule beats area!
           { entityId: 2, gridX: anchor.x + 14, gridY: anchor.y, radiusCells: 4 },
         ],
       },
@@ -654,31 +603,22 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     const events: GameEvent[] = [];
     for (let t = 0; t < 120; t++) {
       events.push(...engine.step(FIXED_DT));
-      if (events.some((e) => e.type === 'ELIMINATION' && e.reason === 'head_on')) {
-        break;
-      }
+      if (engine.getPhase() !== 'PLAYING') break;
     }
 
     const headOn = events.find(
       (e) => e.type === 'ELIMINATION' && e.reason === 'head_on',
     );
     expect(headOn).toBeDefined();
-    if (headOn && headOn.type === 'ELIMINATION') {
-      expect(headOn.victimId).toBe(2);
-      expect(headOn.killerId).toBe(1);
-      expect(
-        Math.hypot(p1.x - headOn.x, p1.y - headOn.y),
-      ).toBeLessThan(HEAD_RADIUS_CELLS * qalyubiaMask.cellSize * 2 + 2);
-    }
-    // Defender P1 stays alive uninterrupted; intruder P2 immediately respawns in the same match
+    expect(
+      Math.hypot(p1.x - p2.x, p1.y - p2.y),
+    ).toBeLessThan(HEAD_RADIUS_CELLS * qalyubiaMask.cellSize * 2 + 2);
     expect(p1.alive).toBe(true);
-    expect(p1.invulnerableTimer).toBe(0);
-    expect(p2.alive).toBe(true);
-    expect(p2.invulnerableTimer).toBeCloseTo(RESPAWN_INVULN_SEC, 1);
-    expect(engine.getPhase()).toBe('PLAYING');
+    expect(p2.alive).toBe(false);
+    expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
   });
 
-  it('respawns both players immediately in the same match on mutual equal-area head-on collision', () => {
+  it('resolves mutual equal-area 2P head-on collision with winnerSlot = null', () => {
     const anchor = findDeepInteriorCell(qalyubiaMask);
     const engine = createEngine(
       {
@@ -710,56 +650,199 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     const events: GameEvent[] = [];
     for (let t = 0; t < 160; t++) {
       events.push(...engine.step(FIXED_DT));
-      if (
-        events.filter((e) => e.type === 'ELIMINATION' && e.reason === 'head_on')
-          .length >= 2
-      ) {
-        break;
-      }
+      if (engine.getPhase() === 'ROUND_OVER') break;
     }
 
-    const headOns = events.filter(
-      (e) => e.type === 'ELIMINATION' && e.reason === 'head_on',
-    );
-    expect(headOns).toHaveLength(2);
-    expect(events.filter((e) => e.type === 'PLAYER_RESPAWN')).toHaveLength(2);
-    expect(p1.alive).toBe(true);
-    expect(p2.alive).toBe(true);
-    expect(engine.getPhase()).toBe('PLAYING');
+    expect(p1.alive).toBe(false);
+    expect(p2.alive).toBe(false);
+    expect(engine.getPhase()).toBe('ROUND_OVER');
+    const roundOver = events.find((e) => e.type === 'ROUND_OVER');
+    expect(roundOver).toBeDefined();
+    if (roundOver && roundOver.type === 'ROUND_OVER') {
+      expect(roundOver.winnerSlot).toBeNull();
+    }
   });
 
-  it('transitions immediately to VICTORY with star rating in 1P and freezes subsequent steps', () => {
+  it('enforces exact 0%->100% attempt denominator, floating-point display guard, strict dual victory (mid-attempt), and star tiers', () => {
+    // 1. Pure formula & floating-point display consistency tests
+    expect(computeAttemptPercent(13, 13, 1000)).toBe(0);
+    expect(computeAttemptPercent(1000, 13, 1000)).toBe(100);
+    expect(computeAttemptPercent(8, 13, 1000)).toBe(0);
+    // Floating-point guard: 99.8% NEVER displays 100%; >= 99.95% displays 100%
+    expect(formatConquestDisplayPercent(99.8)).toBe(99);
+    expect(formatConquestDisplayPercent(99.94)).toBe(99);
+    expect(formatConquestDisplayPercent(VICTORY_PERCENT_EPSILON)).toBe(100);
+    expect(formatConquestDisplayPercent(100)).toBe(100);
+    // Star tiers: <= 3 -> 3★, <= 6 -> 2★, > 6 -> 1★
+    expect(computeAttemptStars(1)).toBe(3);
+    expect(computeAttemptStars(3)).toBe(3);
+    expect(computeAttemptStars(4)).toBe(2);
+    expect(computeAttemptStars(6)).toBe(2);
+    expect(computeAttemptStars(7)).toBe(1);
+
+    // 2. Starting base only = 0% live attemptPercent; rival eating human land via real capture lowers live attemptPercent
     const anchor = findDeepInteriorCell(qalyubiaMask);
-    const engine = createEngine(
+    const engineLoss = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب', colorId: 'red' },
+          { slot: 2, name: 'المنافس', colorId: 'blue' },
+        ],
+        seed: 825,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 14, gridY: anchor.y + 4, angle: Math.PI },
+        },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x + 14, gridY: anchor.y + 4, radiusCells: 3 },
+        ],
+      },
+    );
+    const p1Loss = engineLoss.getHuman(1)!;
+    const p2Loss = engineLoss.getHuman(2)!;
+    expect(p1Loss.attemptPercent).toBe(0);
+
+    // P1 captures an 8x8 square while P2 circles tightly inside its own radius-3 base
+    const cs = qalyubiaMask.cellSize;
+    const p1Loop: [number, number][] = [
+      [anchor.x + 4, anchor.y],
+      [anchor.x + 4, anchor.y + 8],
+      [anchor.x - 4, anchor.y + 8],
+      [anchor.x - 4, anchor.y],
+    ];
+    let wp = 0;
+    for (let t = 0; t < 700 && wp < p1Loop.length; t++) {
+      const [tx, ty] = p1Loop[wp];
+      const dx = (tx + 0.5) * cs - p1Loss.x;
+      const dy = (ty + 0.5) * cs - p1Loss.y;
+      if (Math.hypot(dx, dy) < cs * 0.75) {
+        wp++;
+        continue;
+      }
+      engineLoss.setHumanInput(1, { dx, dy });
+      engineLoss.setHumanInput(2, { targetAngle: p2Loss.angle + 0.08 });
+      engineLoss.step(FIXED_DT);
+    }
+    expect(p1Loss.alive).toBe(true);
+    const pctAfterGain = p1Loss.attemptPercent;
+    expect(pctAfterGain).toBeGreaterThan(0.3);
+
+    // Now P2 drives a loop biting into P1's captured east edge while P1 circles safely inside its base
+    const p2Bite: [number, number][] = [
+      [anchor.x + 1, anchor.y + 2],
+      [anchor.x + 1, anchor.y + 7],
+      [anchor.x + 14, anchor.y + 7],
+      [anchor.x + 14, anchor.y + 4],
+    ];
+    let wp2 = 0;
+    for (let t = 0; t < 700 && wp2 < p2Bite.length; t++) {
+      const [tx, ty] = p2Bite[wp2];
+      const dx = (tx + 0.5) * cs - p2Loss.x;
+      const dy = (ty + 0.5) * cs - p2Loss.y;
+      if (Math.hypot(dx, dy) < cs * 0.75) {
+        wp2++;
+        continue;
+      }
+      engineLoss.setHumanInput(1, { targetAngle: p1Loss.angle + 0.08 });
+      engineLoss.setHumanInput(2, { dx, dy });
+      engineLoss.step(FIXED_DT);
+    }
+    expect(p1Loss.alive).toBe(true);
+    expect(p1Loss.attemptPercent).toBeLessThan(pctAfterGain);
+
+    // 3. Strict Dual Victory Condition A alone (>= 99.95% without all pins) MUST NOT win!
+    const allPinIds = qalyubiaMask.pins.map((p) => p.id);
+    const enginePctOnly = createEngine(
       {
         arenaMask: qalyubiaMask,
         mode: '1p',
         difficulty: 'medium',
-        humans: [{ slot: 1, name: 'البطل', colorId: 'emerald' }],
+        humans: [{ slot: 1, name: 'البطل', colorId: 'green' }],
         seed: 828,
-        victoryThresholds: { governoratePercent: 0.7 },
+        initialBankedPercent: 99.6,
+        priorAttempts: 1,
+        initialConqueredPinIds: allPinIds.slice(0, allPinIds.length - 1), // Missing 1 pin!
       },
       {
         botCountOverride: 0,
         spawnOverrides: { 1: { gridX: anchor.x, gridY: anchor.y, angle: 0 } },
       },
     );
-
-    const events = driveHumanWaypoints(engine, 1, [
+    const eventsPctOnly = driveHumanWaypoints(enginePctOnly, 1, [
       [anchor.x + 8, anchor.y],
       [anchor.x + 8, anchor.y + 8],
       [anchor.x, anchor.y + 8],
       [anchor.x, anchor.y],
     ]);
+    expect(99.6 + enginePctOnly.getHuman(1)!.attemptPercent).toBeGreaterThanOrEqual(
+      VICTORY_PERCENT_EPSILON,
+    );
+    expect(eventsPctOnly.some((e) => e.type === 'VICTORY')).toBe(false);
+    expect(enginePctOnly.getPhase()).toBe('PLAYING');
 
-    const victoryEv = events.find((e) => e.type === 'VICTORY');
+    // 4. Strict Dual Victory Condition B alone (all pins conquered, banked + live < 99.95%) MUST NOT win!
+    const enginePinsOnly = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'medium',
+        humans: [{ slot: 1, name: 'البطل', colorId: 'green' }],
+        seed: 829,
+        initialBankedPercent: 40,
+        priorAttempts: 2,
+        initialConqueredPinIds: allPinIds, // All pins already conquered!
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: { 1: { gridX: anchor.x, gridY: anchor.y, angle: 0 } },
+      },
+    );
+    const eventsPinsOnly = driveHumanWaypoints(enginePinsOnly, 1, [
+      [anchor.x + 8, anchor.y],
+      [anchor.x + 8, anchor.y + 8],
+      [anchor.x, anchor.y + 8],
+      [anchor.x, anchor.y],
+    ]);
+    expect(eventsPinsOnly.some((e) => e.type === 'VICTORY')).toBe(false);
+    expect(enginePinsOnly.getPhase()).toBe('PLAYING');
+
+    // 5. BOTH conditions met mid-attempt (>= 99.95% AND all pins) -> immediate VICTORY with attempt-based stars!
+    const engineDualWin = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'medium',
+        humans: [{ slot: 1, name: 'البطل', colorId: 'green' }],
+        seed: 830,
+        initialBankedPercent: 99.6,
+        priorAttempts: 4, // This is attempt #5 -> 2★ (4..6 attempts)
+        initialConqueredPinIds: allPinIds,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: { 1: { gridX: anchor.x, gridY: anchor.y, angle: 0 } },
+      },
+    );
+    const winEvents = driveHumanWaypoints(engineDualWin, 1, [
+      [anchor.x + 8, anchor.y],
+      [anchor.x + 8, anchor.y + 8],
+      [anchor.x, anchor.y + 8],
+      [anchor.x, anchor.y],
+    ]);
+    const victoryEv = winEvents.find((e) => e.type === 'VICTORY');
     expect(victoryEv).toBeDefined();
-    expect(engine.getPhase()).toBe('VICTORY');
+    expect(engineDualWin.getPhase()).toBe('VICTORY');
     if (victoryEv && victoryEv.type === 'VICTORY') {
-      expect([1, 2, 3]).toContain(victoryEv.stars);
-      expect(victoryEv.percent).toBeGreaterThanOrEqual(0.7);
+      expect(victoryEv.stars).toBe(2);
+      expect(victoryEv.percent).toBe(100);
     }
-    expect(engine.step(FIXED_DT)).toEqual([]);
+    expect(engineDualWin.step(FIXED_DT)).toEqual([]);
   });
 
   it('respawns an eliminated bot after BOT_RESPAWN_DELAY_SEC (3.0s)', () => {

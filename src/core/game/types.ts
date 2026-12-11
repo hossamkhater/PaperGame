@@ -82,11 +82,18 @@ export interface Entity {
   inTerritory: boolean;
   /** Ordered unique consecutive grid cell indices (y * width + x) */
   trailCells: number[];
+  /** Number of playable cells stamped as this entity's starting base at spawn */
+  startingBaseCells: number;
   ownedCells: number;
+  /** Raw map ownership percentage (ownedCells / totalPlayableCells * 100) */
   percent: number;
+  /** Live attempt conquest percentage: ((ownedCells - startingBaseCells) / (totalPlayableCells - startingBaseCells)) * 100 */
+  attemptPercent: number;
   eliminations: number;
+  /** All conquered pin IDs for this arena (pre-conquered + newly conquered in this attempt) */
   conqueredPinIds: string[];
-  livesRemaining: number;
+  /** Only pins newly conquered during THIS attempt */
+  attemptNewPinIds: string[];
   invulnerableTimer: number;
   botState: BotRuntimeState | null;
 }
@@ -122,7 +129,6 @@ export interface EliminationEvent {
 export interface PlayerRespawnEvent {
   type: 'PLAYER_RESPAWN';
   entityId: number;
-  livesRemaining: number;
   x: number;
   y: number;
 }
@@ -172,6 +178,12 @@ export interface GameConfig {
   seed?: number;
   humanAutopilot?: boolean;
   victoryThresholds?: VictoryThresholds;
+  /** 1P banked conquest credit carried into this attempt (0..100). Ignored in 2P. */
+  initialBankedPercent?: number;
+  /** 1P prior attempts count before this attempt (used for victory star calculation). */
+  priorAttempts?: number;
+  /** 1P previously conquered pin IDs for this arena (shown gold ✓, never re-fire PIN_CONQUERED). */
+  initialConqueredPinIds?: readonly string[];
 }
 
 export interface SpawnOverride {
@@ -204,6 +216,10 @@ export interface EngineSnapshot {
   winnerSlot: PlayerSlot | null;
   victoryStars: 1 | 2 | 3 | null;
   botRespawnsPaused: boolean;
+  initialBankedPercent: number;
+  priorAttempts: number;
+  preDeathAttemptPercent: number | null;
+  preConqueredPinIds: readonly string[];
   entities: readonly Entity[];
   grid: Uint8Array;
   trailGrid: Uint8Array;

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { AdminUnitKind, GovernorateEntry } from '../content/packs/types';
+import { formatConquestDisplayPercent } from '../core/game/constants';
 import type { ProgressState } from '../core/storage/progressStore';
 
 export interface GovernorateCardProps {
@@ -53,6 +54,9 @@ export default function GovernorateCard({
   const totalCenters = governorate.centers.length;
   const earnedStars = stats?.stars ?? 0;
   const bestPercent = stats?.bestPercent ?? 0;
+  const bankedPercent = stats?.bankedPercent ?? 0;
+  const attempts = stats?.attempts ?? 0;
+  const isInProgress = !isCompleted && (bankedPercent > 0 || attempts > 0);
 
   const neighborNames = governorate.neighbors
     .map((nId) => allGovernorates.find((g) => g.id === nId)?.nameAr)
@@ -92,8 +96,8 @@ export default function GovernorateCard({
               )}
             </div>
 
-            {/* Stars & Best Percent */}
-            <div className="mt-1.5 flex items-center gap-3">
+            {/* Stars, Banked Conquest Credit / Best Percent */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <div
                 className="flex items-center gap-0.5 text-lg"
                 aria-label={`${earnedStars} من 3 نجوم`}
@@ -107,9 +111,26 @@ export default function GovernorateCard({
                   </span>
                 ))}
               </div>
-              <span className="rounded-lg bg-[#CBE9FF]/60 px-2 py-0.5 text-xs font-black text-[#1E3A5F]">
-                أفضل سيطرة: {bestPercent.toFixed(1)}%
-              </span>
+              {isInProgress ? (
+                <>
+                  <span
+                    data-testid="gov-card-banked"
+                    className="rounded-lg bg-[#00D64B]/15 px-2 py-0.5 text-xs font-black text-[#009E36]"
+                  >
+                    رصيد الفتح: {formatConquestDisplayPercent(bankedPercent)}%
+                  </span>
+                  <span
+                    data-testid="gov-card-attempts"
+                    className="rounded-lg bg-[#CBE9FF]/60 px-2 py-0.5 text-xs font-black text-[#1E3A5F]"
+                  >
+                    المحاولات: {attempts}
+                  </span>
+                </>
+              ) : (
+                <span className="rounded-lg bg-[#CBE9FF]/60 px-2 py-0.5 text-xs font-black text-[#1E3A5F]">
+                  أفضل سيطرة: {bestPercent.toFixed(1)}%
+                </span>
+              )}
             </div>
           </div>
 

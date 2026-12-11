@@ -29,7 +29,7 @@ export interface SetupModalProps {
 }
 
 const DIFFICULTY_OPTIONS: readonly { id: Difficulty; labelAr: string }[] = [
-  { id: 'easy', labelAr: 'سهل (3 قلوب ❤️❤️❤️)' },
+  { id: 'easy', labelAr: 'سهل' },
   { id: 'medium', labelAr: 'متوسط' },
   { id: 'hard', labelAr: 'سريع' },
 ] as const;

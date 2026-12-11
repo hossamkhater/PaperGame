@@ -7,10 +7,7 @@ import type {
   GameEvent,
   MatchPhase,
 } from '../core/game/types';
-import {
-  ArenaCanvasRenderer,
-  type JoystickVisualState,
-} from '../core/render/renderer';
+import { ArenaCanvasRenderer } from '../core/render/renderer';
 import { isTwoPlayerSupported } from '../core/utils/device';
 import EndMatchOverlay, { type EndMatchSummary } from './EndMatchOverlay';
 import MatchHud, {
@@ -19,12 +16,25 @@ import MatchHud, {
   type Session2PTally,
 } from './MatchHud';
 
+export interface BankAttemptPayload {
+  arenaId: string;
+  attemptPercent: number;
+  conqueredPinIds: string[];
+  onlyIfPositive: boolean;
+}
+
 export interface GameViewProps {
   config: GameConfig;
   muted: boolean;
   initialMouseSteering?: boolean;
+  isCompletedReplay?: boolean;
   session2PTally?: Session2PTally;
   onGameEvent?: (event: GameEvent) => void;
+  onBankAttempt?: (payload: BankAttemptPayload) => void;
+  onReplayAttemptEnd?: (payload: {
+    attemptPercent: number;
+    newPinIds: string[];
+  }) => void;
   onMatchEnd?: (summary: EndMatchSummary) => void;
   onToggleMouseSteering?: (nextEnabled: boolean) => void;
   onRematch: () => void;
@@ -33,8 +43,7 @@ export interface GameViewProps {
 }
 
 const HUD_THROTTLE_MS = 100; // Max 10Hz React HUD updates
-const JOYSTICK_DEADZONE_PX = 10;
-const JOYSTICK_MAX_RADIUS_PX = 52;
+const TOUCH_DEADZONE_PX = 10;
 const MOUSE_ACTIVATE_THRESHOLD_PX = 8;
 const MOUSE_AVATAR_DEADZONE_PX = 14;
 
@@ -58,20 +67,26 @@ function isEditableElement(el: Element | null): boolean {
 }
 
 function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
-  const entities = engine.getEntities();
+  const snap = engine.getSnapshot();
+  const entities = snap.entities;
   const sorted = [...entities]
     .filter((e) => e.alive || e.isHuman)
     .sort((a, b) => b.percent - a.percent || b.ownedCells - a.ownedCells);
 
   const p1Entity = engine.getHuman(1)!;
   const p2Entity = config.mode === '2p' ? engine.getHuman(2) ?? null : null;
-  const maxLives = config.mode === '1p' && config.difficulty === 'easy' ? 3 : 1;
+  const liveAttemptPct =
+    p1Entity.alive
+      ? p1Entity.attemptPercent
+      : (snap.preDeathAttemptPercent ?? 0);
 
   return {
-    phase: engine.getPhase(),
+    phase: snap.phase,
     arenaNameAr: config.arenaMask.metadata.nameAr,
     isFullEgypt: config.arenaMask.metadata.mode === 'full_egypt',
     totalPins: config.arenaMask.pins.length,
+    bankedPercent: snap.initialBankedPercent,
+    currentAttemptPercent: liveAttemptPct,
     leaderboard: sorted.slice(0, 4).map((e) => ({
       id: e.id,
       name: e.name,
@@ -87,9 +102,8 @@ function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
       name: p1Entity.name,
       colorId: p1Entity.colorId,
       percent: p1Entity.percent,
+      attemptPercent: liveAttemptPct,
       conqueredCount: p1Entity.conqueredPinIds.length,
-      livesRemaining: p1Entity.livesRemaining,
-      maxLives,
       alive: p1Entity.alive,
     },
     p2: p2Entity
@@ -99,9 +113,8 @@ function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
           name: p2Entity.name,
           colorId: p2Entity.colorId,
           percent: p2Entity.percent,
+          attemptPercent: p2Entity.attemptPercent,
           conqueredCount: p2Entity.conqueredPinIds.length,
-          livesRemaining: p2Entity.livesRemaining,
-          maxLives: 1,
           alive: p2Entity.alive,
         }
       : null,
@@ -111,6 +124,7 @@ function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
 function buildEndMatchSummary(
   engine: GameEngine,
   config: GameConfig,
+  isCompletedReplay: boolean,
 ): EndMatchSummary | null {
   const snap = engine.getSnapshot();
   if (
@@ -127,6 +141,15 @@ function buildEndMatchSummary(
   const p1 = engine.getHuman(1)!;
   const p2 = config.mode === '2p' ? engine.getHuman(2) : undefined;
 
+  const attemptPercentEarned =
+    snap.phase === 'VICTORY'
+      ? Math.max(0, Math.min(100, p1.attemptPercent))
+      : (snap.preDeathAttemptPercent ?? p1.attemptPercent);
+  const newBankedTotalPercent =
+    snap.phase === 'VICTORY'
+      ? 100
+      : Math.min(100, snap.initialBankedPercent + attemptPercentEarned);
+
   return {
     phase: snap.phase,
     arenaId: config.arenaMask.metadata.arenaId,
@@ -140,6 +163,13 @@ function buildEndMatchSummary(
     p1Percent: p1.percent,
     p1ConqueredNames: p1.conqueredPinIds.map((id) => pinNameById.get(id) ?? id),
     p1ConqueredPinIds: [...p1.conqueredPinIds],
+    initialBankedPercent: snap.initialBankedPercent,
+    attemptPercentEarned,
+    newBankedTotalPercent,
+    totalAttempts: snap.priorAttempts + 1,
+    attemptNewPinIds: [...p1.attemptNewPinIds],
+    attemptNewPinNames: p1.attemptNewPinIds.map((id) => pinNameById.get(id) ?? id),
+    isCompletedReplay,
     p2Name: p2?.name,
     p2ColorId: p2?.colorId,
     p2Percent: p2?.percent,
@@ -155,8 +185,11 @@ export default function GameView({
   config,
   muted,
   initialMouseSteering,
+  isCompletedReplay = false,
   session2PTally,
   onGameEvent,
+  onBankAttempt,
+  onReplayAttemptEnd,
   onMatchEnd,
   onToggleMouseSteering,
   onRematch,
@@ -166,11 +199,14 @@ export default function GameView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Engine, renderer, RAF, and input state strictly OUTSIDE React state (zero 60Hz re-renders)
+  // Engine, renderer, RAF, banking guard, and input state strictly OUTSIDE React state (zero 60Hz re-renders)
   const engineRef = useRef<GameEngine | null>(null);
   const rendererRef = useRef<ArenaCanvasRenderer | null>(null);
   const heldKeysP1Ref = useRef<Set<string>>(new Set());
   const heldKeysP2Ref = useRef<Set<string>>(new Set());
+
+  // Single-bank per attempt guard (reset strictly to false on every new attempt/rematch)
+  const attemptBankedRef = useRef<boolean>(false);
 
   const defaultMouseSteer =
     config.mode === '1p' &&
@@ -183,24 +219,23 @@ export default function GameView({
   const mouseCursorRef = useRef<{ x: number; y: number } | null>(null);
   const mouseAnchorRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Touch / Pen primary-pointer floating virtual joystick
+  // Invisible primary-pointer 360° touch steering (NO visual joystick ring/knob anywhere)
   const activePointerIdRef = useRef<number | null>(null);
-  const joystickRef = useRef<JoystickVisualState>({
-    active: false,
-    originX: 0,
-    originY: 0,
-    currentX: 0,
-    currentY: 0,
-    maxRadius: JOYSTICK_MAX_RADIUS_PX,
-  });
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Latest callbacks in refs so RAF loop never restarts on callback identity changes
+  // Latest callbacks & flags in refs so RAF loop never restarts on callback identity changes
   const onGameEventRef = useRef(onGameEvent);
+  const onBankAttemptRef = useRef(onBankAttempt);
+  const onReplayAttemptEndRef = useRef(onReplayAttemptEnd);
   const onMatchEndRef = useRef(onMatchEnd);
   const onToggleMuteRef = useRef(onToggleMute);
+  const isCompletedReplayRef = useRef(isCompletedReplay);
   onGameEventRef.current = onGameEvent;
+  onBankAttemptRef.current = onBankAttempt;
+  onReplayAttemptEndRef.current = onReplayAttemptEnd;
   onMatchEndRef.current = onMatchEnd;
   onToggleMuteRef.current = onToggleMute;
+  isCompletedReplayRef.current = isCompletedReplay;
 
   const toastSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
@@ -224,6 +259,58 @@ export default function GameView({
     setShowMouseSteerToggle(desktop1P);
   }, [config.mode, initialMouseSteering]);
 
+  /**
+   * Single-bank guard for 1P attempts:
+   * - Elimination: ALWAYS banks pre-clear snapshot & increments attempts (or updates local replay session).
+   * - Exit / pagehide: ONLY banks & increments attempts if attemptPercent > 0 (and NEVER in completed replay).
+   * - Guaranteed at most ONCE per attempt via attemptBankedRef.
+   */
+  const bankCurrentAttemptOnce = useCallback(
+    (
+      reason: 'elimination' | 'exit' | 'pagehide',
+      overrideAttemptPercent?: number,
+    ) => {
+      if (config.mode !== '1p') return;
+      if (attemptBankedRef.current) return;
+
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      const p1 = engine.getHuman(1);
+      if (!p1) return;
+
+      const pct =
+        overrideAttemptPercent !== undefined
+          ? overrideAttemptPercent
+          : engine.getPreDeathAttemptPercent() ?? p1.attemptPercent;
+
+      // Completed arena replay NEVER calls progressStore.bankAttempt or mutates saved data!
+      if (isCompletedReplayRef.current) {
+        if (reason === 'elimination') {
+          attemptBankedRef.current = true;
+          onReplayAttemptEndRef.current?.({
+            attemptPercent: pct,
+            newPinIds: [...p1.attemptNewPinIds],
+          });
+        }
+        return;
+      }
+
+      if ((reason === 'exit' || reason === 'pagehide') && pct <= 0) {
+        return;
+      }
+
+      attemptBankedRef.current = true;
+      onBankAttemptRef.current?.({
+        arenaId: config.arenaMask.metadata.arenaId,
+        attemptPercent: pct,
+        conqueredPinIds: [...p1.attemptNewPinIds],
+        onlyIfPositive: reason !== 'elimination',
+      });
+    },
+    [config.arenaMask.metadata.arenaId, config.mode],
+  );
+
   const handleToggleMouseSteering = useCallback(() => {
     if (config.mode !== '1p') return;
     playUiTap();
@@ -232,7 +319,7 @@ export default function GameView({
       mouseSteeringEnabledRef.current = next;
       if (!next) {
         inputModeRef.current = 'keyboard';
-        if (heldKeysP1Ref.current.size === 0 && !joystickRef.current.active) {
+        if (heldKeysP1Ref.current.size === 0 && activePointerIdRef.current === null) {
           engineRef.current?.setHumanInput(1, null);
         }
       }
@@ -259,7 +346,7 @@ export default function GameView({
     inputModeRef.current = 'keyboard';
     mouseAnchorRef.current = mouseCursorRef.current;
     activePointerIdRef.current = null;
-    joystickRef.current.active = false;
+    touchOriginRef.current = null;
     const engine = engineRef.current;
     if (engine) {
       engine.setHumanInput(1, null);
@@ -288,12 +375,10 @@ export default function GameView({
 
     const v1 = computeVec(heldKeysP1Ref.current, config.mode === '1p');
     if (v1) {
-      // Pressing any direction key immediately enters 'keyboard' mode & cancels mouse-follow
       inputModeRef.current = 'keyboard';
       mouseAnchorRef.current = mouseCursorRef.current;
       engine.setHumanInput(1, v1);
-    } else if (inputModeRef.current === 'keyboard' && !joystickRef.current.active) {
-      // Releasing keyboard keys sends null so player glides straight instead of snapping to idle cursor
+    } else if (inputModeRef.current === 'keyboard' && activePointerIdRef.current === null) {
       engine.setHumanInput(1, null);
     }
 
@@ -328,6 +413,9 @@ export default function GameView({
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
+
+    // Reset per-attempt single-bank guard cleanly for every new attempt/rematch
+    attemptBankedRef.current = false;
 
     const engine = createEngine(config);
     const renderer = new ArenaCanvasRenderer(canvas, config.arenaMask, config.mode);
@@ -380,7 +468,7 @@ export default function GameView({
         mouseSteeringEnabledRef.current &&
         inputModeRef.current === 'mouse' &&
         mouseCursorRef.current &&
-        !joystickRef.current.active &&
+        activePointerIdRef.current === null &&
         heldKeysP1Ref.current.size === 0
       ) {
         const playerScreen = renderer.getPlayerScreenPos(1);
@@ -416,16 +504,6 @@ export default function GameView({
                 ? 'محافظة'
                 : kindLabelAr(ev.kind);
             showToast(`تم فتح ${prefix} ${ev.nameAr}! 🏛️`);
-          } else if (ev.type === 'PLAYER_RESPAWN') {
-            forceHudFlush = true;
-            const respawned = engine.getEntityById(ev.entityId);
-            if (respawned?.isHuman) {
-              showToast(
-                config.mode === '2p'
-                  ? `انطلاقة سريعة: ${respawned.name}! ✨`
-                  : 'انطلاقة جديدة — استمر في اللعب! ✨',
-              );
-            }
           }
         }
       }
@@ -435,15 +513,37 @@ export default function GameView({
         lastObservedPhase = currentPhase;
         forceHudFlush = true;
 
+        // Immediately bank pre-clear snapshot on 1P elimination (entering ROUND_OVER_DELAY)
+        if (currentPhase === 'ROUND_OVER_DELAY' && config.mode === '1p') {
+          bankCurrentAttemptOnce(
+            'elimination',
+            engine.getPreDeathAttemptPercent() ?? 0,
+          );
+        }
+
         if (
           currentPhase === 'VICTORY' ||
           currentPhase === 'GAME_OVER' ||
           currentPhase === 'ROUND_OVER'
         ) {
+          if (currentPhase === 'VICTORY') {
+            // Victory handles setting bankedPercent = 100 & attempts += 1; prevent any exit/pagehide double-bank
+            attemptBankedRef.current = true;
+          } else if (currentPhase === 'GAME_OVER') {
+            bankCurrentAttemptOnce(
+              'elimination',
+              engine.getPreDeathAttemptPercent() ?? 0,
+            );
+          }
+
           clearAllHeldInputs();
           if (!matchEndNotified) {
             matchEndNotified = true;
-            const summary = buildEndMatchSummary(engine, config);
+            const summary = buildEndMatchSummary(
+              engine,
+              config,
+              isCompletedReplayRef.current,
+            );
             if (summary) {
               setEndSummary(summary);
               onMatchEndRef.current?.(summary);
@@ -452,7 +552,7 @@ export default function GameView({
         }
       }
 
-      renderer.render(engine, dtSec, joystickRef.current);
+      renderer.render(engine, dtSec);
 
       if (forceHudFlush || now - lastHudFlushTs >= HUD_THROTTLE_MS) {
         lastHudFlushTs = now;
@@ -462,7 +562,7 @@ export default function GameView({
       rafId = window.requestAnimationFrame(frame);
     };
 
-    renderer.render(engine, 0, joystickRef.current);
+    renderer.render(engine, 0);
     rafId = window.requestAnimationFrame(frame);
 
     return () => {
@@ -478,15 +578,15 @@ export default function GameView({
       mouseCursorRef.current = null;
       mouseAnchorRef.current = null;
       activePointerIdRef.current = null;
-      joystickRef.current.active = false;
+      touchOriginRef.current = null;
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
     };
-  }, [clearAllHeldInputs, config, showToast]);
+  }, [bankCurrentAttemptOnce, clearAllHeldInputs, config, showToast]);
 
-  // Global keyboard, blur, and visibilitychange listeners
+  // Global keyboard, blur, visibilitychange (pause only — NEVER bank!), and pagehide (bank if > 0%)
   useEffect(() => {
     const isActiveMatchPhase = (phase: MatchPhase): boolean =>
       phase === 'PLAYING' || phase === 'PAUSED' || phase === 'ROUND_OVER_DELAY';
@@ -550,6 +650,7 @@ export default function GameView({
       clearAllHeldInputs();
     };
 
+    // Pause ONLY on visibilitychange -> hidden (NEVER bank progress on mobile notification shade / brief app switch!)
     const onVisibilityChange = () => {
       clearAllHeldInputs();
       const engine = engineRef.current;
@@ -559,22 +660,35 @@ export default function GameView({
       }
     };
 
+    // Bank live > 0% progress safely on pagehide (single-bank guard prevents duplicates)
+    const onPageHide = () => {
+      bankCurrentAttemptOnce('pagehide');
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [clearAllHeldInputs, config, handleTogglePause, syncKeyboardVectors]);
+  }, [
+    bankCurrentAttemptOnce,
+    clearAllHeldInputs,
+    config,
+    handleTogglePause,
+    syncKeyboardVectors,
+  ]);
 
   // Pointer handlers strictly on <canvas>:
   // - Mouse: 1P 360° mouse-follow with >=8px activation threshold & 14px avatar deadzone
-  // - Touch/Pen: 1P primary-pointer 360° analog virtual joystick with 10px deadzone
+  // - Touch/Pen: Invisible 360° primary-pointer steering with 10px deadzone (NO visual joystick)
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (config.mode !== '1p') return;
@@ -591,22 +705,15 @@ export default function GameView({
         return;
       }
 
-      // Touch / Pen primary-pointer virtual joystick
+      // Invisible primary-pointer 360° touch steering
       if (activePointerIdRef.current !== null) return;
       activePointerIdRef.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
 
       const rect = e.currentTarget.getBoundingClientRect();
-      const ox = e.clientX - rect.left;
-      const oy = e.clientY - rect.top;
-
-      joystickRef.current = {
-        active: true,
-        originX: ox,
-        originY: oy,
-        currentX: ox,
-        currentY: oy,
-        maxRadius: JOYSTICK_MAX_RADIUS_PX,
+      touchOriginRef.current = {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
       };
     },
     [config.mode],
@@ -641,27 +748,19 @@ export default function GameView({
         return;
       }
 
-      // Touch / Pen virtual joystick
-      if (activePointerIdRef.current !== e.pointerId || !joystickRef.current.active) {
+      // Invisible primary-pointer 360° touch steering
+      if (activePointerIdRef.current !== e.pointerId || !touchOriginRef.current) {
         return;
       }
 
       const rect = e.currentTarget.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const dx = px - joystickRef.current.originX;
-      const dy = py - joystickRef.current.originY;
+      const dx = px - touchOriginRef.current.x;
+      const dy = py - touchOriginRef.current.y;
       const dist = Math.hypot(dx, dy);
 
-      const clampedDist = Math.min(dist, JOYSTICK_MAX_RADIUS_PX);
-      if (dist > 0.001) {
-        joystickRef.current.currentX =
-          joystickRef.current.originX + (dx / dist) * clampedDist;
-        joystickRef.current.currentY =
-          joystickRef.current.originY + (dy / dist) * clampedDist;
-      }
-
-      if (dist >= JOYSTICK_DEADZONE_PX) {
+      if (dist >= TOUCH_DEADZONE_PX) {
         engine.setHumanInput(1, { dx, dy });
       } else {
         engine.setHumanInput(1, null);
@@ -675,7 +774,7 @@ export default function GameView({
       if (e.pointerType === 'mouse') return;
       if (activePointerIdRef.current !== e.pointerId) return;
       activePointerIdRef.current = null;
-      joystickRef.current.active = false;
+      touchOriginRef.current = null;
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
           e.currentTarget.releasePointerCapture(e.pointerId);
@@ -692,9 +791,10 @@ export default function GameView({
   );
 
   const handleExitClick = useCallback(() => {
+    bankCurrentAttemptOnce('exit');
     clearAllHeldInputs();
     onExit();
-  }, [clearAllHeldInputs, onExit]);
+  }, [bankCurrentAttemptOnce, clearAllHeldInputs, onExit]);
 
   const handleRematchClick = useCallback(() => {
     clearAllHeldInputs();
@@ -721,7 +821,6 @@ export default function GameView({
       {hud && (
         <MatchHud
           mode={config.mode}
-          difficulty={config.difficulty}
           hud={hud}
           toast={toast}
           muted={muted}

@@ -43,6 +43,8 @@ describe('progressStore — Local Progress & Preferences Store', () => {
       completed: false,
       bestPercent: 0,
       stars: 0,
+      bankedPercent: 0,
+      attempts: 0,
       conqueredCapitalIds: [],
     });
     expect(state.preferences).toEqual({
@@ -155,6 +157,8 @@ describe('progressStore — Local Progress & Preferences Store', () => {
       completed: true,
       bestPercent: 78.5,
       stars: 2,
+      bankedPercent: 100,
+      attempts: 1,
       conqueredCapitalIds: [cairoCap, alexCap],
     });
     expect(getTotalConqueredCenters(state, canonicalDataset)).toBe(0);
@@ -188,6 +192,8 @@ describe('progressStore — Local Progress & Preferences Store', () => {
       completed: true,
       bestPercent: 82.4,
       stars: 3,
+      bankedPercent: 100,
+      attempts: 1,
     });
     for (const neighborId of qalyubia.neighbors) {
       expect(afterWin1.unlockedGovernorates).toContain(neighborId);
@@ -199,12 +205,15 @@ describe('progressStore — Local Progress & Preferences Store', () => {
       percent: 71.0,
       stars: 1,
       freePlay: false,
+      isCompletedReplay: true,
       centersDataset: canonicalDataset,
     });
     expect(afterWin2.governorateStats['EG-16']).toEqual({
       completed: true,
       bestPercent: 82.4,
       stars: 3,
+      bankedPercent: 100,
+      attempts: 1,
     });
   });
 
@@ -228,6 +237,8 @@ describe('progressStore — Local Progress & Preferences Store', () => {
       completed: true,
       bestPercent: 76.2,
       stars: 2,
+      bankedPercent: 100,
+      attempts: 1,
     });
     expect(afterFreeWin.unlockedGovernorates).toEqual(beforeUnlocks);
     // Neighbors like EG-05 / EG-07 / EG-08 must remain locked
@@ -389,5 +400,237 @@ describe('progressStore — Local Progress & Preferences Store', () => {
 
     warnSpy.mockRestore();
     errSpy.mockRestore();
+  });
+
+  it('migrates schema v1 -> v2 losslessly, preserving unlocks, pins, stars, bestPercent, preferences, and fullEgyptStats', () => {
+    const mem = createMemoryStorage();
+    const v1Payload = {
+      version: 1,
+      homeGovId: 'EG-23',
+      unlockedGovernorates: ['EG-14', 'EG-16', 'EG-23', 'EG-07'],
+      governorateStats: {
+        'EG-16': { completed: true, bestPercent: 88.5, stars: 3 },
+        'EG-14': { completed: false, bestPercent: 40.2, stars: 0 },
+      },
+      conqueredCentersByGov: {
+        'EG-16': ['eg-16-banha', 'eg-16-toukh'],
+      },
+      fullEgyptStats: {
+        completed: false,
+        bestPercent: 31.4,
+        stars: 0,
+        conqueredCapitalIds: ['eg-14-cairo'],
+      },
+      preferences: {
+        player1Name: 'أحمد',
+        player2Name: 'مريم',
+        player1Color: 'green',
+        player2Color: 'purple',
+        difficulty: 'medium',
+        mode: '1p',
+        mouseSteering: false,
+        freePlay: true,
+        muted: true,
+      },
+      session2PTally: { p1Wins: 4, p2Wins: 2 },
+    };
+
+    mem.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(v1Payload));
+    const store = createProgressStore(mem);
+    const migrated = store.getState();
+
+    expect(migrated.version).toBe(2);
+    expect(migrated.homeGovId).toBe('EG-23');
+    expect(migrated.unlockedGovernorates).toEqual(['EG-14', 'EG-16', 'EG-23', 'EG-07']);
+    expect(migrated.conqueredCentersByGov['EG-16']).toEqual(['eg-16-banha', 'eg-16-toukh']);
+    expect(migrated.governorateStats['EG-16']).toEqual({
+      completed: true,
+      bestPercent: 88.5,
+      stars: 3,
+      bankedPercent: 100,
+      attempts: 0,
+    });
+    expect(migrated.governorateStats['EG-14']).toEqual({
+      completed: false,
+      bestPercent: 40.2,
+      stars: 0,
+      bankedPercent: 0,
+      attempts: 0,
+    });
+    expect(migrated.fullEgyptStats).toEqual({
+      completed: false,
+      bestPercent: 31.4,
+      stars: 0,
+      bankedPercent: 0,
+      attempts: 0,
+      conqueredCapitalIds: ['eg-14-cairo'],
+    });
+    expect(migrated.preferences.player1Name).toBe('أحمد');
+    expect(migrated.preferences.freePlay).toBe(true);
+    expect(migrated.session2PTally).toEqual({ p1Wins: 4, p2Wins: 2 });
+
+    // Confirm upgraded v2 payload was persisted back to storage
+    const storedJson = JSON.parse(mem.getItem(PROGRESS_STORAGE_KEY)!);
+    expect(storedJson.version).toBe(2);
+  });
+
+  it('banks 1P attempts cumulatively (23% + 22% -> 45%), skips 0% exit banking, keeps EG-ALL isolated, and shields completed replays', () => {
+    const mem = createMemoryStorage();
+    const store = createProgressStore(mem);
+
+    // Exiting with 0% gained (onlyIfPositive: true) must NOT increment attempts or bank credit
+    const afterZeroExit = store.bankAttempt({
+      arenaId: 'EG-16',
+      attemptPercent: 0,
+      onlyIfPositive: true,
+    });
+    expect(afterZeroExit.governorateStats['EG-16']).toBeUndefined();
+
+    // Attempt 1 elimination banks 23% and increments attempts -> 1
+    const afterA1 = store.bankAttempt({
+      arenaId: 'EG-16',
+      attemptPercent: 23,
+      conqueredPinIds: ['eg-16-banha'],
+    });
+    expect(afterA1.governorateStats['EG-16']).toEqual({
+      completed: false,
+      bestPercent: 23,
+      stars: 0,
+      bankedPercent: 23,
+      attempts: 1,
+    });
+
+    // Attempt 2 exit with 22% gained (onlyIfPositive: true) banks -> 45% and attempts -> 2
+    const afterA2 = store.bankAttempt({
+      arenaId: 'EG-16',
+      attemptPercent: 22,
+      onlyIfPositive: true,
+    });
+    expect(afterA2.governorateStats['EG-16']).toEqual({
+      completed: false,
+      bestPercent: 23,
+      stars: 0,
+      bankedPercent: 45,
+      attempts: 2,
+    });
+
+    // EG-ALL banks strictly into fullEgyptStats without polluting governorateStats or conqueredCentersByGov
+    const afterEgyptBank = store.bankAttempt({
+      arenaId: FULL_EGYPT_ARENA_ID,
+      attemptPercent: 31.5,
+      conqueredPinIds: ['eg-14-cairo'],
+    });
+    expect(afterEgyptBank.fullEgyptStats.bankedPercent).toBe(31.5);
+    expect(afterEgyptBank.fullEgyptStats.attempts).toBe(1);
+    expect(afterEgyptBank.fullEgyptStats.conqueredCapitalIds).toEqual(['eg-14-cairo']);
+    expect(afterEgyptBank.governorateStats[FULL_EGYPT_ARENA_ID]).toBeUndefined();
+    expect(afterEgyptBank.conqueredCentersByGov[FULL_EGYPT_ARENA_ID]).toBeUndefined();
+
+    // Complete EG-16 on attempt 3 with 2 stars
+    store.handleMatchEnd({
+      arenaId: 'EG-16',
+      mode: '1p',
+      outcome: 'VICTORY',
+      percent: 100,
+      stars: 2,
+      centersDataset: canonicalDataset,
+    });
+    const savedCompleted = store.getState().governorateStats['EG-16'];
+    expect(savedCompleted).toEqual({
+      completed: true,
+      bestPercent: 100,
+      stars: 2,
+      bankedPercent: 100,
+      attempts: 3,
+    });
+
+    // Completed arena replay: bankAttempt & GAME_OVER must NEVER mutate saved Atlas progress!
+    store.bankAttempt({ arenaId: 'EG-16', attemptPercent: 15 });
+    store.handleMatchEnd({
+      arenaId: 'EG-16',
+      mode: '1p',
+      outcome: 'GAME_OVER',
+      isCompletedReplay: true,
+      percent: 15,
+    });
+    expect(store.getState().governorateStats['EG-16']).toEqual(savedCompleted);
+
+    // Replay VICTORY with 1 star must NOT reduce saved 2 stars
+    store.handleMatchEnd({
+      arenaId: 'EG-16',
+      mode: '1p',
+      outcome: 'VICTORY',
+      isCompletedReplay: true,
+      percent: 100,
+      stars: 1,
+    });
+    expect(store.getState().governorateStats['EG-16'].stars).toBe(2);
+
+    // Replay VICTORY with 3 stars upgrades stars ONLY (attempts/bankedPercent untouched)
+    store.handleMatchEnd({
+      arenaId: 'EG-16',
+      mode: '1p',
+      outcome: 'VICTORY',
+      isCompletedReplay: true,
+      percent: 100,
+      stars: 3,
+    });
+    expect(store.getState().governorateStats['EG-16']).toEqual({
+      completed: true,
+      bestPercent: 100,
+      stars: 3,
+      bankedPercent: 100,
+      attempts: 3,
+    });
+  });
+
+  it('enforces single-bank per attempt across elimination + exit + pagehide and resets cleanly on rematch', () => {
+    const mem = createMemoryStorage();
+    const store = createProgressStore(mem);
+
+    // Mirrors GameView.tsx attemptBankedRef guard lifecycle across 2 consecutive attempts
+    const createAttemptBanker = () => {
+      let attemptBanked = false;
+      return {
+        bankOnce(arenaId: string, pct: number, reason: 'elimination' | 'exit' | 'pagehide') {
+          if (attemptBanked) return;
+          if ((reason === 'exit' || reason === 'pagehide') && pct <= 0) return;
+          attemptBanked = true;
+          store.bankAttempt({
+            arenaId,
+            attemptPercent: pct,
+            onlyIfPositive: reason !== 'elimination',
+          });
+        },
+        resetForRematch() {
+          attemptBanked = false;
+        },
+      };
+    };
+
+    const banker = createAttemptBanker();
+    // Attempt 1: eliminated with 23% -> banks ONCE; subsequent exit + pagehide are strictly ignored!
+    banker.bankOnce('EG-16', 23, 'elimination');
+    banker.bankOnce('EG-16', 23, 'exit');
+    banker.bankOnce('EG-16', 23, 'pagehide');
+    expect(store.getState().governorateStats['EG-16']).toEqual({
+      completed: false,
+      bestPercent: 23,
+      stars: 0,
+      bankedPercent: 23,
+      attempts: 1,
+    });
+
+    // Rematch ("محاولة جديدة") resets guard -> Attempt 2 banks 22% -> total 45%, attempts 2!
+    banker.resetForRematch();
+    banker.bankOnce('EG-16', 22, 'elimination');
+    banker.bankOnce('EG-16', 22, 'pagehide');
+    expect(store.getState().governorateStats['EG-16']).toEqual({
+      completed: false,
+      bestPercent: 23,
+      stars: 0,
+      bankedPercent: 45,
+      attempts: 2,
+    });
   });
 });

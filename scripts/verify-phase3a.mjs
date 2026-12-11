@@ -411,7 +411,7 @@ async function main() {
     await waitForSelector(cdp, '[data-testid="launch-qalyubia-1p-easy"]');
     await cdp.eval(`document.fonts.ready`);
     await cdp.eval(`document.querySelector('[data-testid="launch-qalyubia-1p-easy"]').click()`);
-    await waitForSelector(cdp, '[data-testid="hud-hearts"]');
+    await waitForSelector(cdp, '[data-testid="hud-banked-bar"]');
     await waitForSelector(cdp, '[data-testid="hud-centers-counter"]');
     await sleep(250);
 
@@ -445,7 +445,10 @@ async function main() {
     await sleep(80);
 
     const mobileMetrics = await cdp.eval(`(() => {
-      const hearts = document.querySelector('[data-testid="hud-hearts"]')?.innerText?.trim() || '';
+      const hasHearts = Boolean(document.querySelector('[data-testid="hud-hearts"]'));
+      const bankedLabel = document.querySelector('[data-testid="hud-banked-label"]')?.innerText?.trim() || '';
+      const hasBankedBar = Boolean(document.querySelector('[data-testid="hud-banked-bar"]'));
+      const hasJoystickEl = Boolean(document.querySelector('[data-testid*="joystick"]'));
       const centers = document.querySelector('[data-testid="hud-centers-counter"]')?.innerText?.trim() || '';
       const topbar = document.querySelector('[data-testid="hud-1p-topbar"]')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
       const mouseToggleVisible = Boolean(document.querySelector('[data-testid="hud-mouse-steer-btn"]'));
@@ -453,7 +456,10 @@ async function main() {
       return {
         docOverflow: document.documentElement.scrollWidth > window.innerWidth,
         docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
-        hearts,
+        hasHearts,
+        bankedLabel,
+        hasBankedBar,
+        hasJoystickEl,
         centers,
         topbar,
         mouseToggleVisible,
@@ -524,7 +530,11 @@ async function main() {
     }
     if (mobileMetrics.docOverflow) failures.push('360x740 horizontal overflow detected');
     if (mobileMetrics.docVerticalOverflow) failures.push('360x740 vertical overflow detected');
-    if (!mobileMetrics.hearts.includes('❤️')) failures.push('360x740 Easy Mode hearts missing');
+    if (mobileMetrics.hasHearts) failures.push('360x740 hearts UI should be removed');
+    if (!mobileMetrics.hasBankedBar || !mobileMetrics.bankedLabel.includes('رصيد الفتح:')) {
+      failures.push('360x740 banked conquest credit bar missing');
+    }
+    if (mobileMetrics.hasJoystickEl) failures.push('360x740 visible joystick element should not exist');
     if (!mobileMetrics.centers.includes('/11')) failures.push('360x740 Qalyubia centers counter missing /11');
 
     if (failures.length > 0) {

@@ -437,9 +437,11 @@ async function main() {
     const mobile2PGate = await cdp.eval(`(() => {
       const btn2p = document.querySelector('[data-testid="mode-2p-button"]');
       const note = document.querySelector('[data-testid="two-player-unsupported-note"]')?.innerText?.trim() || '';
+      const easyLabel = document.querySelector('[data-testid="difficulty-easy"]')?.innerText?.trim() || '';
       return {
         mode2PDisabled: Boolean(btn2p?.disabled),
         unsupportedNote: note,
+        easyLabel,
       };
     })()`);
 
@@ -499,6 +501,7 @@ async function main() {
     if (mobileAtlasCheck.docVerticalOverflow) failures.push('360x740 vertical overflow');
     if (!mobile2PGate.mode2PDisabled) failures.push('2P mode was not disabled on 360x740 mobile');
     if (!mobile2PGate.unsupportedNote.includes('متاح على الكمبيوتر')) failures.push('Missing mobile 2P notice text');
+    if (mobile2PGate.easyLabel !== 'سهل') failures.push(`Expected easy label 'سهل', got '${mobile2PGate.easyLabel}'`);
 
     if (failures.length > 0) {
       console.error('VERIFICATION FAILED:\n - ' + failures.join('\n - '));

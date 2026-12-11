@@ -446,6 +446,9 @@ async function main() {
         canvasWidth: canvas?.width || 0,
         canvasHeight: canvas?.height || 0,
         hasHud: Boolean(document.querySelector('[data-testid="hud-1p-topbar"]')),
+        hasBankedBar: Boolean(document.querySelector('[data-testid="hud-banked-bar"]')),
+        bankedLabel: document.querySelector('[data-testid="hud-banked-label"]')?.textContent?.trim(),
+        hasHearts: Boolean(document.querySelector('[data-testid="hud-hearts"]')),
         centersHud: document.querySelector('[data-testid="hud-centers-counter"]')?.textContent?.trim(),
         docOverflow: document.documentElement.scrollWidth > window.innerWidth,
         docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
@@ -455,6 +458,44 @@ async function main() {
     const shotOfflinePath = path.join(OUT_DIR, 'phase4-offline-gameplay-1280x800.png');
     const shotBuf = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(shotOfflinePath, Buffer.from(shotBuf.data, 'base64'));
+
+    // Also verify 360x740 Mobile Offline Touch Steering (ZERO visible joystick element, ZERO hearts, ZERO overflow)
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360,
+      height: 740,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await sleep(250);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: 180, y: 500, id: 1 }],
+    });
+    await sleep(120);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: 240, y: 470, id: 1 }],
+    });
+    await sleep(250);
+    const offlineMobileCheck = await cdp.eval(`(() => {
+      return {
+        hasHearts: Boolean(document.querySelector('[data-testid="hud-hearts"]')),
+        hasBankedBar: Boolean(document.querySelector('[data-testid="hud-banked-bar"]')),
+        bankedLabel: document.querySelector('[data-testid="hud-banked-label"]')?.textContent?.trim(),
+        hasJoystickEl: Boolean(document.querySelector('[data-testid*="joystick"]')),
+        mouseToggleVisible: Boolean(document.querySelector('[data-testid="hud-mouse-steer-btn"]')),
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+      };
+    })()`);
+    const shotOfflineMobilePath = path.join(OUT_DIR, 'phase4-offline-mobile-360x740.png');
+    const shotMobileBuf = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(shotOfflineMobilePath, Buffer.from(shotMobileBuf.data, 'base64'));
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
 
     const report = {
       manifest: {
@@ -480,12 +521,16 @@ async function main() {
         serverShutDownBeforeReload: true,
         atlas: offlineAtlasCheck,
         gameplay: offlineGameplayCheck,
+        mobile360x740: offlineMobileCheck,
       },
       consoleErrors,
       onlineFailedRequests,
       offlineFailedAppRequests,
       externalRequests,
-      screenshot: shotOfflinePath,
+      screenshots: {
+        desktop: shotOfflinePath,
+        mobile: shotOfflineMobilePath,
+      },
     };
 
     console.log(JSON.stringify(report, null, 2));
@@ -507,10 +552,17 @@ async function main() {
       offlineAtlasCheck.docOverflow ||
       offlineAtlasCheck.docVerticalOverflow ||
       offlineGameplayCheck.canvasWidth <= 0 ||
+      offlineGameplayCheck.hasHearts ||
+      !offlineGameplayCheck.hasBankedBar ||
       offlineGameplayCheck.docOverflow ||
-      offlineGameplayCheck.docVerticalOverflow
+      offlineGameplayCheck.docVerticalOverflow ||
+      offlineMobileCheck.hasHearts ||
+      !offlineMobileCheck.hasBankedBar ||
+      offlineMobileCheck.hasJoystickEl ||
+      offlineMobileCheck.docOverflow ||
+      offlineMobileCheck.docVerticalOverflow
     ) {
-      throw new Error('Offline Atlas or Gameplay assertions failed');
+      throw new Error('Offline Atlas, Desktop Gameplay, or Mobile 360x740 assertions failed');
     }
   } finally {
     if (cdp) cdp.close();

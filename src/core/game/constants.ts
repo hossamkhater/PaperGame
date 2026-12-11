@@ -26,10 +26,46 @@ export const BOT_RESPAWN_PAUSE_PERCENT = 85;
 export const ROUND_OVER_DELAY_SEC = 0.6;
 export const RESPAWN_INVULN_SEC = 2.0;
 
+/** Floating-point epsilon so >= 99.95% counts as 100% for both victory and HUD display. */
+export const VICTORY_PERCENT_EPSILON = 99.95;
+
 export const DEFAULT_GOVERNORATE_VICTORY_PERCENT = 70;
 export const DEFAULT_FULL_EGYPT_VICTORY_PERCENT = 75;
 
-export const MIN_OWNED_CELLS_FOR_IN_TERRITORY_RESPAWN = 9;
+/**
+ * Exact 0% -> 100% live attempt percentage based on net area gained above the starting base.
+ * Owning only the starting base = 0%; owning every playable cell = 100%.
+ */
+export function computeAttemptPercent(
+  ownedCells: number,
+  startingBaseCells: number,
+  totalPlayableCells: number,
+): number {
+  const effectivePlayableCells = Math.max(1, totalPlayableCells - startingBaseCells);
+  return Math.max(
+    0,
+    Math.min(100, ((ownedCells - startingBaseCells) / effectivePlayableCells) * 100),
+  );
+}
+
+/**
+ * Formats displayed banked + live total percentage so HUD NEVER shows fake "100%"
+ * while rawTotal < VICTORY_PERCENT_EPSILON (99.95).
+ */
+export function formatConquestDisplayPercent(rawTotal: number): number {
+  if (!Number.isFinite(rawTotal) || rawTotal <= 0) return 0;
+  return rawTotal >= VICTORY_PERCENT_EPSILON ? 100 : Math.floor(rawTotal);
+}
+
+/**
+ * Computes 1P Victory stars strictly from total attempts used:
+ * 3★ if attempts <= 3, 2★ if attempts <= 6, 1★ otherwise.
+ */
+export function computeAttemptStars(totalAttempts: number): 1 | 2 | 3 {
+  if (totalAttempts <= 3) return 3;
+  if (totalAttempts <= 6) return 2;
+  return 1;
+}
 
 export const BOT_TUNING: Record<Difficulty, BotDifficultyTuning> = {
   easy: {

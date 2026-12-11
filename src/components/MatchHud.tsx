@@ -1,4 +1,8 @@
-import type { Difficulty, GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
+import {
+  formatConquestDisplayPercent,
+  VICTORY_PERCENT_EPSILON,
+} from '../core/game/constants';
+import type { GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
 import { resolvePlayerColor } from '../core/render/palette';
 
 export interface HudLeaderboardRow {
@@ -17,9 +21,8 @@ export interface HudPlayerSummary {
   name: string;
   colorId: string;
   percent: number;
+  attemptPercent: number;
   conqueredCount: number;
-  livesRemaining: number;
-  maxLives: number;
   alive: boolean;
 }
 
@@ -33,6 +36,8 @@ export interface HudSnapshot {
   arenaNameAr: string;
   isFullEgypt: boolean;
   totalPins: number;
+  bankedPercent: number;
+  currentAttemptPercent: number;
   leaderboard: HudLeaderboardRow[];
   p1: HudPlayerSummary;
   p2: HudPlayerSummary | null;
@@ -45,7 +50,6 @@ export interface Session2PTally {
 
 export interface MatchHudProps {
   mode: GameMode;
-  difficulty: Difficulty;
   hud: HudSnapshot;
   toast: HudToast | null;
   muted: boolean;
@@ -140,7 +144,6 @@ function MouseIcon({ enabled }: { enabled: boolean }) {
 
 export default function MatchHud({
   mode,
-  difficulty,
   hud,
   toast,
   muted,
@@ -153,8 +156,13 @@ export default function MatchHud({
   onExit,
 }: MatchHudProps) {
   const isPaused = hud.phase === 'PAUSED';
-  const showEasyHearts = mode === '1p' && difficulty === 'easy';
   const pinTerm = hud.isFullEgypt ? 'العواصم' : 'المراكز';
+  const rawTotalPercent = hud.bankedPercent + hud.currentAttemptPercent;
+  const displayTotalPercent = formatConquestDisplayPercent(rawTotalPercent);
+  const hasFullPercent = rawTotalPercent >= VICTORY_PERCENT_EPSILON;
+  const hasAllPins = hud.totalPins === 0 || hud.p1.conqueredCount >= hud.totalPins;
+  const bankedBarPct = Math.max(0, Math.min(100, hud.bankedPercent));
+  const liveBarPct = Math.max(0, Math.min(100 - bankedBarPct, hud.currentAttemptPercent));
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-3">
@@ -263,45 +271,72 @@ export default function MatchHud({
           className="flex w-full items-start justify-between gap-2"
           data-testid="hud-1p-topbar"
         >
-          {/* Start side: Arena stats, Centers/Capitals counter, Easy Mode Hearts */}
-          <div className="pointer-events-auto flex flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm">
-              <span
-                className="h-3.5 w-3.5 shrink-0 rounded-md border border-slate-900/20"
-                style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
-              />
-              <span className="text-sm font-black text-slate-900">
-                {hud.arenaNameAr}
-              </span>
-              <span className="rounded-lg bg-sky-100 px-2 py-0.5 text-xs font-black text-sky-900">
-                {hud.p1.percent.toFixed(1)}%
-              </span>
-              <span
-                data-testid="hud-centers-counter"
-                className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900"
-              >
-                {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
-              </span>
-            </div>
-
-            {showEasyHearts && (
-              <div
-                data-testid="hud-hearts"
-                aria-label={`الأرواح المتبقية ${hud.p1.livesRemaining} من ${hud.p1.maxLives}`}
-                className="inline-flex w-fit items-center gap-1 rounded-xl border-2 border-rose-200 bg-white/95 px-2.5 py-1 text-base shadow-sm"
-              >
-                {Array.from({ length: hud.p1.maxLives }).map((_, idx) => (
+          {/* Start side: Arena Name, Banked Two-Segment Progress Bar, and Centers/Capitals Counter */}
+          <div className="pointer-events-auto flex max-w-[60vw] flex-col gap-1.5 sm:max-w-[300px]">
+            <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <span
-                    key={idx}
-                    className={
-                      idx < hud.p1.livesRemaining ? 'opacity-100' : 'opacity-25 grayscale'
-                    }
-                  >
-                    ❤️
+                    className="h-3.5 w-3.5 shrink-0 rounded-md border border-slate-900/20"
+                    style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
+                  />
+                  <span className="truncate text-xs font-black text-slate-900 sm:text-sm">
+                    {hud.arenaNameAr}
                   </span>
-                ))}
+                </div>
+
+                <span
+                  data-testid="hud-centers-counter"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black sm:text-xs ${
+                    hasAllPins
+                      ? 'bg-[#00D64B]/20 text-[#009E36]'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  <span>
+                    {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
+                  </span>
+                  {hasAllPins && <span aria-hidden="true">✓</span>}
+                </span>
               </div>
-            )}
+
+              {/* Clean Two-Segment Banked Conquest Credit Bar */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-black sm:text-xs">
+                  <span
+                    data-testid="hud-banked-label"
+                    className={hasFullPercent ? 'text-[#009E36]' : 'text-slate-800'}
+                  >
+                    رصيد الفتح: {displayTotalPercent}%{hasFullPercent ? ' ✓' : ''}
+                  </span>
+                  {hud.currentAttemptPercent >= 0.5 && !hasFullPercent && (
+                    <span className="text-[10px] font-black text-[#007BFF]">
+                      +{Math.floor(hud.currentAttemptPercent)}%
+                    </span>
+                  )}
+                </div>
+                <div
+                  data-testid="hud-banked-bar"
+                  role="progressbar"
+                  aria-label="رصيد الفتح"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={displayTotalPercent}
+                  className="flex h-2.5 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100"
+                >
+                  <div
+                    data-testid="hud-banked-segment"
+                    className="h-full bg-[#009E36] transition-[width] duration-150"
+                    style={{ width: `${bankedBarPct}%` }}
+                  />
+                  <div
+                    data-testid="hud-live-segment"
+                    className="h-full bg-[#4ADE80] transition-[width] duration-150"
+                    style={{ width: `${liveBarPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* End side: Controls + Compact Top-4 Leaderboard */}
@@ -421,7 +456,7 @@ export default function MatchHud({
                 onClick={onExit}
                 className="min-h-[48px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-base font-black text-slate-700 transition hover:bg-slate-100 active:scale-[0.98]"
               >
-                العودة
+                العودة للأطلس
               </button>
             </div>
           </div>

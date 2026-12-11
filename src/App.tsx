@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AtlasHub from './components/AtlasHub';
 import type { EndMatchSummary } from './components/EndMatchOverlay';
-import GameView from './components/GameView';
+import GameView, { type BankAttemptPayload } from './components/GameView';
 import { getPackById } from './content/packs/registry';
 import type { Adm1FeatureCollection, PackCentersData } from './content/packs/types';
 import {
@@ -33,6 +33,14 @@ interface LoadedPackData {
   centers: PackCentersData;
 }
 
+interface CompletedReplaySession {
+  arenaId: string;
+  bankedPercent: number;
+  attempts: number;
+  conqueredPinIds: string[];
+  finishedVictory: boolean;
+}
+
 export default function App() {
   const storeRef = useRef(createProgressStore());
   const maskCacheRef = useRef<Map<string, ArenaMask>>(new Map());
@@ -49,6 +57,10 @@ export default function App() {
   const [activeArenaId, setActiveArenaId] = useState<string | null>(null);
   const [matchConfig, setMatchConfig] = useState<GameConfig | null>(null);
   const [matchKey, setMatchKey] = useState(0);
+
+  // Completed arena replay isolation: tracked purely in local session state (never mutates saved Atlas stats)
+  const completedReplayRef = useRef<CompletedReplaySession | null>(null);
+  const [isCompletedReplay, setIsCompletedReplay] = useState(false);
 
   const [twoPlayerSupported, setTwoPlayerSupported] = useState<boolean>(() =>
     isTwoPlayerSupported(),
@@ -134,11 +146,37 @@ export default function App() {
       data: LoadedPackData,
       currentProgress: ProgressState,
       currentShapes: AvatarShapePreferences,
+      replaySession: CompletedReplaySession | null,
       roundSeed: number,
     ): GameConfig => {
       const arenaMask = getOrBuildArenaMask(arenaId, data);
       const prefs = currentProgress.preferences;
       const effectiveMode = twoPlayerSupported ? prefs.mode : '1p';
+
+      let initialBankedPercent = 0;
+      let priorAttempts = 0;
+      let initialConqueredPinIds: string[] = [];
+
+      if (effectiveMode === '1p') {
+        if (replaySession) {
+          initialBankedPercent = replaySession.bankedPercent;
+          priorAttempts = replaySession.attempts;
+          initialConqueredPinIds = [...replaySession.conqueredPinIds];
+        } else if (arenaId === FULL_EGYPT_ARENA_ID) {
+          initialBankedPercent = currentProgress.fullEgyptStats.bankedPercent;
+          priorAttempts = currentProgress.fullEgyptStats.attempts;
+          initialConqueredPinIds = [
+            ...currentProgress.fullEgyptStats.conqueredCapitalIds,
+          ];
+        } else {
+          const govStats = currentProgress.governorateStats[arenaId];
+          initialBankedPercent = govStats?.bankedPercent ?? 0;
+          priorAttempts = govStats?.attempts ?? 0;
+          initialConqueredPinIds = [
+            ...(currentProgress.conqueredCentersByGov[arenaId] ?? []),
+          ];
+        }
+      }
 
       return {
         arenaMask,
@@ -169,6 +207,9 @@ export default function App() {
                 },
               ],
         seed: roundSeed,
+        initialBankedPercent,
+        priorAttempts,
+        initialConqueredPinIds,
       };
     },
     [getOrBuildArenaMask, twoPlayerSupported],
@@ -179,6 +220,28 @@ export default function App() {
       if (!packData) return;
       const nextKey = matchKey + 1;
       const latestProgress = storeRef.current.getState();
+      const effectiveMode = twoPlayerSupported
+        ? latestProgress.preferences.mode
+        : '1p';
+
+      const alreadyCompleted =
+        arenaId === FULL_EGYPT_ARENA_ID
+          ? latestProgress.fullEgyptStats.completed
+          : Boolean(latestProgress.governorateStats[arenaId]?.completed);
+
+      let replaySession: CompletedReplaySession | null = null;
+      if (effectiveMode === '1p' && alreadyCompleted) {
+        replaySession = {
+          arenaId,
+          bankedPercent: 0,
+          attempts: 0,
+          conqueredPinIds: [],
+          finishedVictory: false,
+        };
+      }
+
+      completedReplayRef.current = replaySession;
+      setIsCompletedReplay(replaySession !== null);
       setActiveArenaId(arenaId);
       setMatchKey(nextKey);
       setMatchConfig(
@@ -187,11 +250,12 @@ export default function App() {
           packData,
           latestProgress,
           avatarShapes,
+          replaySession,
           2026 + nextKey * 17,
         ),
       );
     },
-    [avatarShapes, buildMatchConfig, matchKey, packData],
+    [avatarShapes, buildMatchConfig, matchKey, packData, twoPlayerSupported],
   );
 
   const handleRematch = useCallback(() => {
@@ -199,6 +263,33 @@ export default function App() {
     playUiTap();
     const nextKey = matchKey + 1;
     const latestProgress = storeRef.current.getState();
+    const effectiveMode = twoPlayerSupported
+      ? latestProgress.preferences.mode
+      : '1p';
+
+    let replaySession = completedReplayRef.current;
+    if (effectiveMode === '1p') {
+      const alreadyCompleted =
+        activeArenaId === FULL_EGYPT_ARENA_ID
+          ? latestProgress.fullEgyptStats.completed
+          : Boolean(latestProgress.governorateStats[activeArenaId]?.completed);
+
+      if (replaySession?.finishedVictory || (!replaySession && alreadyCompleted)) {
+        // Starting a fresh replay of a newly or previously completed arena
+        replaySession = {
+          arenaId: activeArenaId,
+          bankedPercent: 0,
+          attempts: 0,
+          conqueredPinIds: [],
+          finishedVictory: false,
+        };
+      }
+    } else {
+      replaySession = null;
+    }
+
+    completedReplayRef.current = replaySession;
+    setIsCompletedReplay(replaySession !== null);
     setMatchKey(nextKey);
     setMatchConfig(
       buildMatchConfig(
@@ -206,13 +297,23 @@ export default function App() {
         packData,
         latestProgress,
         avatarShapes,
+        replaySession,
         2026 + nextKey * 17,
       ),
     );
-  }, [activeArenaId, avatarShapes, buildMatchConfig, matchKey, packData]);
+  }, [
+    activeArenaId,
+    avatarShapes,
+    buildMatchConfig,
+    matchKey,
+    packData,
+    twoPlayerSupported,
+  ]);
 
   const handleExitToAtlas = useCallback(() => {
     playUiTap();
+    completedReplayRef.current = null;
+    setIsCompletedReplay(false);
     setMatchConfig(null);
     setActiveArenaId(null);
     setProgress(storeRef.current.getState());
@@ -223,10 +324,26 @@ export default function App() {
       if (event.type === 'PIN_CONQUERED' && activeArenaId && matchConfig) {
         const humanMaxId = matchConfig.mode === '2p' ? 2 : 1;
         const isHuman = event.entityId <= humanMaxId;
+        if (!isHuman) return;
+
+        // Completed replay tracks conquered pins strictly in local session state
+        if (completedReplayRef.current && matchConfig.mode === '1p') {
+          if (!completedReplayRef.current.conqueredPinIds.includes(event.pinId)) {
+            completedReplayRef.current = {
+              ...completedReplayRef.current,
+              conqueredPinIds: [
+                ...completedReplayRef.current.conqueredPinIds,
+                event.pinId,
+              ],
+            };
+          }
+          return;
+        }
+
         const next = storeRef.current.recordPinConquered({
           arenaId: activeArenaId,
           pinId: event.pinId,
-          isHuman,
+          isHuman: true,
         });
         setProgress(next);
       }
@@ -234,9 +351,49 @@ export default function App() {
     [activeArenaId, matchConfig],
   );
 
+  const handleBankAttempt = useCallback((payload: BankAttemptPayload) => {
+    if (completedReplayRef.current) return;
+    const next = storeRef.current.bankAttempt({
+      arenaId: payload.arenaId,
+      attemptPercent: payload.attemptPercent,
+      conqueredPinIds: payload.conqueredPinIds,
+      onlyIfPositive: payload.onlyIfPositive,
+    });
+    setProgress(next);
+  }, []);
+
+  const handleReplayAttemptEnd = useCallback(
+    (payload: { attemptPercent: number; newPinIds: string[] }) => {
+      const prev = completedReplayRef.current;
+      if (!prev) return;
+      const mergedPins = [...prev.conqueredPinIds];
+      for (const pid of payload.newPinIds) {
+        if (!mergedPins.includes(pid)) mergedPins.push(pid);
+      }
+      completedReplayRef.current = {
+        ...prev,
+        bankedPercent: Math.min(100, prev.bankedPercent + payload.attemptPercent),
+        attempts: prev.attempts + 1,
+        conqueredPinIds: mergedPins,
+      };
+    },
+    [],
+  );
+
   const handleMatchEnd = useCallback(
     (summary: EndMatchSummary) => {
       if (!packData) return;
+      const replayActive = Boolean(completedReplayRef.current);
+
+      if (replayActive && summary.phase === 'VICTORY' && completedReplayRef.current) {
+        completedReplayRef.current = {
+          ...completedReplayRef.current,
+          bankedPercent: 100,
+          attempts: completedReplayRef.current.attempts + 1,
+          finishedVictory: true,
+        };
+      }
+
       const combinedPinIds = [
         ...summary.p1ConqueredPinIds,
         ...(summary.p2ConqueredPinIds ?? []),
@@ -247,10 +404,11 @@ export default function App() {
         mode: summary.mode,
         outcome: summary.phase,
         freePlay: latest.preferences.freePlay,
-        percent: summary.p1Percent,
+        isCompletedReplay: replayActive,
+        percent: summary.phase === 'VICTORY' ? 100 : summary.attemptPercentEarned,
         stars: summary.stars,
         winnerSlot: summary.winnerSlot,
-        conqueredPinIds: combinedPinIds,
+        conqueredPinIds: replayActive ? undefined : combinedPinIds,
         centersDataset: packData.centers,
       });
       setProgress(next);
@@ -310,8 +468,11 @@ export default function App() {
         config={matchConfig}
         muted={progress.preferences.muted}
         initialMouseSteering={progress.preferences.mouseSteering}
+        isCompletedReplay={isCompletedReplay}
         session2PTally={progress.session2PTally}
         onGameEvent={handleGameEvent}
+        onBankAttempt={handleBankAttempt}
+        onReplayAttemptEnd={handleReplayAttemptEnd}
         onMatchEnd={handleMatchEnd}
         onToggleMouseSteering={handleToggleMouseSteering}
         onRematch={handleRematch}

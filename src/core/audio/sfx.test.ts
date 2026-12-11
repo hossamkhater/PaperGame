@@ -199,7 +199,7 @@ describe('sfx — Human-Scoped Pure Web Audio SFX', () => {
     expect(afterPin).toBeGreaterThan(afterCap);
 
     sfx.playGameEvent(
-      { type: 'PLAYER_RESPAWN', entityId: 1, livesRemaining: 2, x: 0, y: 0 },
+      { type: 'PLAYER_RESPAWN', entityId: 1, x: 0, y: 0 },
       isHuman,
     );
     const afterRespawn = mock.startedOscillators.length;

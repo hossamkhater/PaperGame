@@ -2,7 +2,7 @@ import type { PackCentersData } from '../../content/packs/types';
 import type { Difficulty, GameMode, PlayerSlot } from '../game/types';
 import { COLOR_IDS, type PlayerColorId } from '../render/palette';
 
-export const PROGRESS_SCHEMA_VERSION = 1 as const;
+export const PROGRESS_SCHEMA_VERSION = 2 as const;
 export const PROGRESS_STORAGE_KEY = 'paper-land-egypt:progress:v1';
 export const FULL_EGYPT_ARENA_ID = 'EG-ALL' as const;
 export const DEFAULT_UNLOCKED_GOVERNORATES: readonly string[] = [
@@ -20,12 +20,16 @@ export interface GovernorateProgress {
   completed: boolean;
   bestPercent: number;
   stars: 0 | 1 | 2 | 3;
+  bankedPercent: number;
+  attempts: number;
 }
 
 export interface FullEgyptStats {
   completed: boolean;
   bestPercent: number;
   stars: 0 | 1 | 2 | 3;
+  bankedPercent: number;
+  attempts: number;
   conqueredCapitalIds: string[];
 }
 
@@ -63,6 +67,17 @@ export interface RecordPinParams {
   isHuman?: boolean;
 }
 
+export interface BankAttemptParams {
+  arenaId: string;
+  attemptPercent: number;
+  conqueredPinIds?: readonly string[];
+  /**
+   * When true (exit / pagehide): ONLY bank & increment attempts if attemptPercent > 0.
+   * When false/omitted (elimination): ALWAYS bank (even 0%) & increment attempts += 1.
+   */
+  onlyIfPositive?: boolean;
+}
+
 export interface VictoryProgressionParams {
   arenaId: string;
   percent: number;
@@ -70,6 +85,8 @@ export interface VictoryProgressionParams {
   conqueredPinIds?: readonly string[];
   /** Explicit override; defaults to current state.preferences.freePlay */
   freePlay?: boolean;
+  /** When true, replay of an already-completed arena ONLY upgrades stars if higher */
+  isCompletedReplay?: boolean;
   /** Canonical loaded centers dataset used to resolve neighbors[] for 1P Campaign */
   centersDataset?: PackCentersData;
   /** Optional pre-resolved neighbors list from the canonical dataset */
@@ -81,6 +98,7 @@ export interface MatchEndProgressionParams {
   mode: GameMode;
   outcome: 'VICTORY' | 'GAME_OVER' | 'ROUND_OVER';
   freePlay?: boolean;
+  isCompletedReplay?: boolean;
   percent?: number;
   stars?: 1 | 2 | 3 | null;
   winnerSlot?: PlayerSlot | null;
@@ -96,6 +114,7 @@ export interface ProgressStore {
   getState(): ProgressState;
   setHomeGovernorate(govId: string): ProgressState;
   recordPinConquered(params: RecordPinParams): ProgressState;
+  bankAttempt(params: BankAttemptParams): ProgressState;
   handleVictory(params: VictoryProgressionParams): ProgressState;
   handleMatchEnd(params: MatchEndProgressionParams): ProgressState;
   updatePreferences(patch: Partial<PlayerPreferences>): ProgressState;
@@ -260,6 +279,8 @@ export function createDefaultProgressState(): ProgressState {
       completed: false,
       bestPercent: 0,
       stars: 0,
+      bankedPercent: 0,
+      attempts: 0,
       conqueredCapitalIds: [],
     },
     preferences: {
@@ -313,11 +334,12 @@ function normalizeProgressState(raw: unknown): { state: ProgressState; recovered
   }
 
   const obj = raw as Record<string, unknown>;
-  if (obj.version !== PROGRESS_SCHEMA_VERSION) {
+  const isV1Migration = obj.version === 1;
+  if (!isV1Migration && obj.version !== PROGRESS_SCHEMA_VERSION) {
     return { state: defaults, recovered: true };
   }
 
-  let recovered = false;
+  let recovered = isV1Migration;
 
   const homeGovId =
     typeof obj.homeGovId === 'string' && obj.homeGovId.trim().length > 0
@@ -345,10 +367,20 @@ function normalizeProgressState(raw: unknown): { state: ProgressState; recovered
         continue;
       }
       const rec = entry as Record<string, unknown>;
+      const completed = Boolean(rec.completed);
+      const bankedPercent =
+        typeof rec.bankedPercent === 'number' && Number.isFinite(rec.bankedPercent)
+          ? clampPercent(rec.bankedPercent)
+          : completed
+            ? 100
+            : 0;
+      const attempts = clampNonNegativeInt(rec.attempts);
       governorateStats[govId] = {
-        completed: Boolean(rec.completed),
+        completed,
         bestPercent: clampPercent(rec.bestPercent),
         stars: clampStars(rec.stars),
+        bankedPercent,
+        attempts,
       };
     }
   } else if (obj.governorateStats !== undefined) {
@@ -378,10 +410,20 @@ function normalizeProgressState(raw: unknown): { state: ProgressState; recovered
   let fullEgyptStats = defaults.fullEgyptStats;
   if (obj.fullEgyptStats && typeof obj.fullEgyptStats === 'object' && !Array.isArray(obj.fullEgyptStats)) {
     const fe = obj.fullEgyptStats as Record<string, unknown>;
+    const completed = Boolean(fe.completed);
+    const bankedPercent =
+      typeof fe.bankedPercent === 'number' && Number.isFinite(fe.bankedPercent)
+        ? clampPercent(fe.bankedPercent)
+        : completed
+          ? 100
+          : 0;
+    const attempts = clampNonNegativeInt(fe.attempts);
     fullEgyptStats = {
-      completed: Boolean(fe.completed),
+      completed,
       bestPercent: clampPercent(fe.bestPercent),
       stars: clampStars(fe.stars),
+      bankedPercent,
+      attempts,
       conqueredCapitalIds: Array.isArray(fe.conqueredCapitalIds)
         ? dedupeStrings(fe.conqueredCapitalIds)
         : ((recovered = true), []),
@@ -607,24 +649,41 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
     return cloneState(state);
   }
 
-  function handleVictory(params: VictoryProgressionParams): ProgressState {
-    const { arenaId, percent, stars, conqueredPinIds, centersDataset, neighbors } = params;
-    const isFreePlay = params.freePlay ?? state.preferences.freePlay;
+  function bankAttempt(params: BankAttemptParams): ProgressState {
+    const { arenaId, attemptPercent, conqueredPinIds, onlyIfPositive } = params;
+    if (!arenaId) return cloneState(state);
 
+    // Completed arena guard: never overwrite or mutate saved Atlas stats for completed arenas
+    const alreadyCompleted =
+      arenaId === FULL_EGYPT_ARENA_ID
+        ? state.fullEgyptStats.completed
+        : Boolean(state.governorateStats[arenaId]?.completed);
+    if (alreadyCompleted) {
+      return cloneState(state);
+    }
+
+    let pinsChanged = false;
     if (conqueredPinIds) {
       for (let i = 0; i < conqueredPinIds.length; i++) {
-        addPinInternal(arenaId, conqueredPinIds[i]);
+        if (addPinInternal(arenaId, conqueredPinIds[i])) {
+          pinsChanged = true;
+        }
       }
     }
 
-    const cleanPercent = clampPercent(percent);
-    const cleanStars = clampStars(stars);
+    const delta = clampPercent(attemptPercent);
+    if (onlyIfPositive && delta <= 0) {
+      return pinsChanged ? persist() : cloneState(state);
+    }
 
     if (arenaId === FULL_EGYPT_ARENA_ID) {
       state.fullEgyptStats = {
-        completed: true,
-        bestPercent: Math.max(state.fullEgyptStats.bestPercent, cleanPercent),
-        stars: Math.max(state.fullEgyptStats.stars, cleanStars) as 0 | 1 | 2 | 3,
+        ...state.fullEgyptStats,
+        bestPercent: Math.max(state.fullEgyptStats.bestPercent, delta),
+        bankedPercent: clampPercent(
+          Math.min(100, state.fullEgyptStats.bankedPercent + delta),
+        ),
+        attempts: state.fullEgyptStats.attempts + 1,
         conqueredCapitalIds: [...state.fullEgyptStats.conqueredCapitalIds],
       };
       return persist();
@@ -634,12 +693,93 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
       completed: false,
       bestPercent: 0,
       stars: 0 as const,
+      bankedPercent: 0,
+      attempts: 0,
+    };
+
+    state.governorateStats[arenaId] = {
+      completed: prev.completed,
+      bestPercent: Math.max(prev.bestPercent, delta),
+      stars: prev.stars,
+      bankedPercent: clampPercent(Math.min(100, prev.bankedPercent + delta)),
+      attempts: prev.attempts + 1,
+    };
+
+    return persist();
+  }
+
+  function handleVictory(params: VictoryProgressionParams): ProgressState {
+    const {
+      arenaId,
+      percent,
+      stars,
+      conqueredPinIds,
+      centersDataset,
+      neighbors,
+      isCompletedReplay,
+    } = params;
+    const isFreePlay = params.freePlay ?? state.preferences.freePlay;
+
+    const cleanPercent = clampPercent(percent);
+    const cleanStars = clampStars(stars);
+
+    // Completed arena replay: ONLY upgrade stars (never mutate bankedPercent, attempts, unlocks, or pins)
+    if (isCompletedReplay) {
+      if (arenaId === FULL_EGYPT_ARENA_ID) {
+        if (cleanStars > state.fullEgyptStats.stars) {
+          state.fullEgyptStats = {
+            ...state.fullEgyptStats,
+            stars: cleanStars,
+            conqueredCapitalIds: [...state.fullEgyptStats.conqueredCapitalIds],
+          };
+          return persist();
+        }
+        return cloneState(state);
+      }
+
+      const prevGov = state.governorateStats[arenaId];
+      if (prevGov && cleanStars > prevGov.stars) {
+        state.governorateStats[arenaId] = {
+          ...prevGov,
+          stars: cleanStars,
+        };
+        return persist();
+      }
+      return cloneState(state);
+    }
+
+    if (conqueredPinIds) {
+      for (let i = 0; i < conqueredPinIds.length; i++) {
+        addPinInternal(arenaId, conqueredPinIds[i]);
+      }
+    }
+
+    if (arenaId === FULL_EGYPT_ARENA_ID) {
+      state.fullEgyptStats = {
+        completed: true,
+        bestPercent: Math.max(state.fullEgyptStats.bestPercent, cleanPercent),
+        stars: Math.max(state.fullEgyptStats.stars, cleanStars) as 0 | 1 | 2 | 3,
+        bankedPercent: 100,
+        attempts: state.fullEgyptStats.attempts + 1,
+        conqueredCapitalIds: [...state.fullEgyptStats.conqueredCapitalIds],
+      };
+      return persist();
+    }
+
+    const prev = state.governorateStats[arenaId] ?? {
+      completed: false,
+      bestPercent: 0,
+      stars: 0 as const,
+      bankedPercent: 0,
+      attempts: 0,
     };
 
     state.governorateStats[arenaId] = {
       completed: true,
       bestPercent: Math.max(prev.bestPercent, cleanPercent),
       stars: Math.max(prev.stars, cleanStars) as 0 | 1 | 2 | 3,
+      bankedPercent: 100,
+      attempts: prev.attempts + 1,
     };
 
     // 1P Campaign unlocks all neighbors[] from canonical dataset; 1P Free Play never unlocks neighbors
@@ -665,6 +805,7 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
       mode,
       outcome,
       freePlay,
+      isCompletedReplay,
       percent,
       stars,
       winnerSlot,
@@ -687,10 +828,23 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
       return persist();
     }
 
+    if (isCompletedReplay) {
+      if (outcome === 'VICTORY') {
+        return handleVictory({
+          arenaId,
+          percent: percent ?? 100,
+          stars: (stars ?? 1) as 1 | 2 | 3,
+          isCompletedReplay: true,
+        });
+      }
+      // Completed replay non-victory: NEVER mutate saved Atlas progress
+      return cloneState(state);
+    }
+
     if (outcome === 'VICTORY') {
       return handleVictory({
         arenaId,
-        percent: percent ?? 0,
+        percent: percent ?? 100,
         stars: (stars ?? 1) as 1 | 2 | 3,
         conqueredPinIds,
         freePlay,
@@ -767,6 +921,7 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
     getState: () => cloneState(state),
     setHomeGovernorate,
     recordPinConquered,
+    bankAttempt,
     handleVictory,
     handleMatchEnd,
     updatePreferences,

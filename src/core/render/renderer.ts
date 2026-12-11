@@ -63,15 +63,6 @@ interface LabelBox {
   h: number;
 }
 
-export interface JoystickVisualState {
-  active: boolean;
-  originX: number;
-  originY: number;
-  currentX: number;
-  currentY: number;
-  maxRadius: number;
-}
-
 const MAX_PARTICLES = 120;
 const MAX_POPUPS = 16;
 const TARGET_VISIBLE_CELLS_SHORT_SIDE = 36;
@@ -641,6 +632,7 @@ export class ArenaCanvasRenderer {
 
     // 3. Pin markers in world space (exact arenaMask.pins coordinates, never shifted)
     const humans = entities.filter((e) => e.isHuman);
+    const preConqueredSet = new Set(engine.getSnapshot().preConqueredPinIds);
     for (let i = 0; i < this.arenaMask.pins.length; i++) {
       const pin = this.arenaMask.pins[i];
       if (
@@ -651,7 +643,7 @@ export class ArenaCanvasRenderer {
       ) {
         continue;
       }
-      this.drawPinMarker(ctx, pin, humans, trackedHuman, zoom);
+      this.drawPinMarker(ctx, pin, humans, trackedHuman, preConqueredSet, zoom);
     }
 
     // 5. Rotating 3D Paper.io 2 avatars + upright golden crown on #1 leader
@@ -705,15 +697,19 @@ export class ArenaCanvasRenderer {
     pin: ProjectedArenaPin,
     humans: readonly Entity[],
     trackedHuman: Entity | undefined,
+    preConqueredSet: ReadonlySet<string>,
     zoom: number,
   ): void {
     const r = Math.max(6.2, (pin.isCapital ? 9 : 7.2) / Math.sqrt(zoom));
+    const isPreConquered = preConqueredSet.has(pin.id);
 
     let conqueror: Entity | undefined;
-    if (trackedHuman && trackedHuman.conqueredPinIds.includes(pin.id)) {
-      conqueror = trackedHuman;
-    } else {
-      conqueror = humans.find((h) => h.conqueredPinIds.includes(pin.id));
+    if (!isPreConquered) {
+      if (trackedHuman && trackedHuman.conqueredPinIds.includes(pin.id)) {
+        conqueror = trackedHuman;
+      } else {
+        conqueror = humans.find((h) => h.conqueredPinIds.includes(pin.id));
+      }
     }
 
     ctx.save();
@@ -724,7 +720,26 @@ export class ArenaCanvasRenderer {
     ctx.arc(0, r * 0.25, r, 0, Math.PI * 2);
     ctx.fill();
 
-    if (conqueror) {
+    if (isPreConquered) {
+      // Previously conquered pin from prior attempt: distinct gleaming gold ✓ badge
+      ctx.fillStyle = ARENA_COLORS.crownGold;
+      ctx.strokeStyle = ARENA_COLORS.crownStroke;
+      ctx.lineWidth = Math.max(2.1, r * 0.28);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = Math.max(2, r * 0.28);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.38, 0.05 * r);
+      ctx.lineTo(-r * 0.08, r * 0.36);
+      ctx.lineTo(r * 0.42, -r * 0.3);
+      ctx.stroke();
+    } else if (conqueror) {
       const theme = resolvePlayerColor(conqueror.colorId);
       ctx.fillStyle = theme.fill;
       ctx.strokeStyle = '#FFFFFF';
@@ -1066,34 +1081,7 @@ export class ArenaCanvasRenderer {
     ctx.restore();
   }
 
-  private drawJoystickOverlay(joystick: JoystickVisualState): void {
-    if (!joystick.active) return;
-    const ctx = this.ctx;
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
-    ctx.strokeStyle = 'rgba(30, 58, 95, 0.55)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(joystick.originX, joystick.originY, joystick.maxRadius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(joystick.currentX, joystick.currentY, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  render(
-    engine: GameEngine,
-    dt: number,
-    joystick?: JoystickVisualState,
-  ): void {
+  render(engine: GameEngine, dt: number): void {
     const entities = engine.getEntities();
     this.syncThemeCache(entities);
     this.syncEntityPaths(engine);
@@ -1155,10 +1143,6 @@ export class ArenaCanvasRenderer {
     }
 
     this.drawMinimap(engine);
-
-    if (this.mode === '1p' && joystick && joystick.active) {
-      this.drawJoystickOverlay(joystick);
-    }
 
     ctx.restore();
   }
