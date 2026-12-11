@@ -22,8 +22,6 @@ import {
   computeAttemptPercent,
   computeAttemptStars,
   DEFAULT_COLOR_PALETTE,
-  DEFAULT_FULL_EGYPT_VICTORY_PERCENT,
-  DEFAULT_GOVERNORATE_VICTORY_PERCENT,
   FIXED_DT,
   HEAD_RADIUS_CELLS,
   HUMAN_TURN_RATE_DEG,
@@ -110,11 +108,6 @@ export function createEngine(
   const humanTurnRateRad = (HUMAN_TURN_RATE_DEG * Math.PI) / 180;
   const botTurnRateRad = (BOT_TUNING[difficulty].turnRateDeg * Math.PI) / 180;
   const autopilotTurnRateRad = (BOT_TUNING.medium.turnRateDeg * Math.PI) / 180;
-
-  const victoryPercent =
-    arenaMask.metadata.mode === 'full_egypt'
-      ? (config.victoryThresholds?.fullEgyptPercent ?? DEFAULT_FULL_EGYPT_VICTORY_PERCENT)
-      : (config.victoryThresholds?.governoratePercent ?? DEFAULT_GOVERNORATE_VICTORY_PERCENT);
 
   const territory = new TerritoryGrid(arenaMask);
 
@@ -261,6 +254,34 @@ export function createEngine(
       STARTING_BASE_RADIUS_CELLS,
     );
 
+    const slotStateOverride =
+      mode === '2p'
+        ? fixtures?.initialPlayerStateOverrides?.[setup.slot]
+        : undefined;
+    const entityInitialBanked =
+      mode === '1p'
+        ? initialBankedPercent
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              Number.isFinite(slotStateOverride?.bankedPercent)
+                ? slotStateOverride!.bankedPercent!
+                : 0,
+            ),
+          );
+    const entityInitialPins: string[] = [];
+    if (mode === '1p') {
+      entityInitialPins.push(...preConqueredPinIds);
+    } else if (slotStateOverride?.conqueredPinIds) {
+      for (let p = 0; p < slotStateOverride.conqueredPinIds.length; p++) {
+        const pid = slotStateOverride.conqueredPinIds[p];
+        if (validPinIdSet.has(pid) && !entityInitialPins.includes(pid)) {
+          entityInitialPins.push(pid);
+        }
+      }
+    }
+
     const entity: Entity = {
       id,
       isHuman: true,
@@ -280,8 +301,10 @@ export function createEngine(
       ownedCells: 0,
       percent: 0,
       attemptPercent: 0,
+      bankedPercent: entityInitialBanked,
+      attempts: 0,
       eliminations: 0,
-      conqueredPinIds: mode === '1p' ? [...preConqueredPinIds] : [],
+      conqueredPinIds: entityInitialPins,
       attemptNewPinIds: [],
       invulnerableTimer: 0,
       botState: config.humanAutopilot
@@ -593,6 +616,8 @@ export function createEngine(
         ownedCells: 0,
         percent: 0,
         attemptPercent: 0,
+        bankedPercent: 0,
+        attempts: 0,
         eliminations: 0,
         conqueredPinIds: [],
         attemptNewPinIds: [],
@@ -633,6 +658,8 @@ export function createEngine(
         ownedCells: 0,
         percent: 0,
         attemptPercent: 0,
+        bankedPercent: 0,
+        attempts: 0,
         eliminations: 0,
         conqueredPinIds: [],
         attemptNewPinIds: [],
@@ -684,6 +711,7 @@ export function createEngine(
   let phaseDelayRemaining = 0;
   let pendingTerminalPhase: 'GAME_OVER' | 'ROUND_OVER' | null = null;
   let pendingWinnerSlot: PlayerSlot | null = null;
+  let pendingIsDraw = false;
   let victoryStars: 1 | 2 | 3 | null = null;
   let botRespawnsPaused = false;
   let preDeathAttemptPercent: number | null = null;
@@ -699,43 +727,287 @@ export function createEngine(
   function build2PScores(): PlayerRoundScore[] {
     return entities
       .filter((e) => e.isHuman && e.playerSlot !== null)
-      .map((h) => ({
-        slot: h.playerSlot!,
-        entityId: h.id,
-        name: h.name,
-        alive: h.alive,
-        percent: h.alive ? h.percent : (preDeathPercent.get(h.id) ?? 0),
-        ownedCells: h.alive ? h.ownedCells : (preDeathOwned.get(h.id) ?? 0),
-        eliminations: h.eliminations,
-        conqueredPinIds: [...h.conqueredPinIds],
-      }));
+      .map((h) => {
+        const liveAttempt = h.alive ? h.attemptPercent : 0;
+        const totalProgress = Math.min(100, h.bankedPercent + liveAttempt);
+        return {
+          slot: h.playerSlot!,
+          entityId: h.id,
+          name: h.name,
+          alive: h.alive,
+          percent: h.alive ? h.percent : (preDeathPercent.get(h.id) ?? 0),
+          ownedCells: h.alive ? h.ownedCells : (preDeathOwned.get(h.id) ?? 0),
+          bankedPercent: h.bankedPercent,
+          totalProgress,
+          attempts: h.attempts,
+          eliminations: h.eliminations,
+          conqueredPinIds: [...h.conqueredPinIds],
+        };
+      });
   }
 
   function resolve2PWinnerSlot(): PlayerSlot | null {
+    if (pendingIsDraw) return null;
     if (pendingWinnerSlot !== null) return pendingWinnerSlot;
     const humans = entities.filter((e) => e.isHuman && e.playerSlot !== null);
-    const aliveHumans = humans.filter((h) => h.alive);
-    if (aliveHumans.length === 1) {
-      return aliveHumans[0].playerSlot!;
-    }
     if (humans.length === 2) {
-      const p1Owned = humans[0].alive
-        ? humans[0].ownedCells
-        : (preDeathOwned.get(humans[0].id) ?? 0);
-      const p2Owned = humans[1].alive
-        ? humans[1].ownedCells
-        : (preDeathOwned.get(humans[1].id) ?? 0);
-      if (p1Owned > p2Owned) return humans[0].playerSlot!;
-      if (p2Owned > p1Owned) return humans[1].playerSlot!;
+      const p1Total = Math.min(100, humans[0].bankedPercent + humans[0].attemptPercent);
+      const p2Total = Math.min(100, humans[1].bankedPercent + humans[1].attemptPercent);
+      if (p1Total > p2Total) return humans[0].playerSlot!;
+      if (p2Total > p1Total) return humans[1].playerSlot!;
     }
     return null;
   }
 
-  function checkPinConquestsAndVictory(human: Entity, events: GameEvent[]): void {
+  function hasLiveTrailInDisk(cx: number, cy: number, radiusCells: number): boolean {
+    const rCeil = Math.ceil(radiusCells);
+    const r2 = radiusCells * radiusCells;
+    for (let dy = -rCeil; dy <= rCeil; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= height) continue;
+      const row = ny * width;
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= width) continue;
+        if (territory.trailGrid[row + nx] !== 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function hasOwnerInDisk(
+    cx: number,
+    cy: number,
+    radiusCells: number,
+    ownerSet: ReadonlySet<number>,
+  ): boolean {
+    if (ownerSet.size === 0) return false;
+    const rCeil = Math.ceil(radiusCells);
+    const r2 = radiusCells * radiusCells;
+    for (let dy = -rCeil; dy <= rCeil; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= height) continue;
+      const row = ny * width;
+      for (let dx = -rCeil; dx <= rCeil; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= width) continue;
+        const owner = territory.grid[row + nx];
+        if (owner !== 0 && owner !== WALL_CELL && ownerSet.has(owner)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Bounded 3-tier deterministic safe-spawn fallback ladder for 2P continuous human respawn.
+   * Guarantees zero unbounded loops and strictly avoids spawning on any active live trail.
+   */
+  function findSafe2PHumanRespawnCell(victimId: number): { x: number; y: number } {
+    const otherHumanIds = new Set<number>();
+    const botIds = new Set<number>();
+    const otherHumans: Entity[] = [];
+    const activeEntities: Entity[] = [];
+
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (!e.alive || e.id === victimId) continue;
+      activeEntities.push(e);
+      if (e.isHuman) {
+        otherHumanIds.add(e.id);
+        otherHumans.push(e);
+      } else {
+        botIds.add(e.id);
+      }
+    }
+
+    const humanBufferTier1 = STARTING_BASE_RADIUS_CELLS + 2;
+    const botBufferTier1 = STARTING_BASE_RADIUS_CELLS + 1;
+    const trailBufferTier1 = STARTING_BASE_RADIUS_CELLS + 1;
+
+    // Tier 1 (Preferred): clear of other human + buffer, bots + buffer, and all live trails
+    const runTier1 = (stride: number): { x: number; y: number } | null => {
+      let bestX = -1;
+      let bestY = -1;
+      let bestScore = -Infinity;
+      for (let y = 2; y < height - 2; y += stride) {
+        const row = y * width;
+        for (let x = 2; x < width - 2; x += stride) {
+          const idx = row + x;
+          if (territory.grid[idx] === WALL_CELL || territory.wallDist[idx] < 3) continue;
+          if (territory.trailGrid[idx] !== 0) continue;
+          if (hasLiveTrailInDisk(x, y, trailBufferTier1)) continue;
+          if (hasOwnerInDisk(x, y, humanBufferTier1, otherHumanIds)) continue;
+          if (hasOwnerInDisk(x, y, botBufferTier1, botIds)) continue;
+
+          let ok = true;
+          let minActiveD2 = Infinity;
+          for (let k = 0; k < activeEntities.length; k++) {
+            const other = activeEntities[k];
+            const d2 = (x - other.x / cellSize) ** 2 + (y - other.y / cellSize) ** 2;
+            const minReq = other.isHuman ? 100 : 36;
+            if (d2 < minReq) {
+              ok = false;
+              break;
+            }
+            if (d2 < minActiveD2) minActiveD2 = d2;
+          }
+          if (!ok) continue;
+
+          const neutralBonus = territory.grid[idx] === 0 ? 6 : 0;
+          const distTerm = Number.isFinite(minActiveD2) ? Math.min(Math.sqrt(minActiveD2), 45) : 45;
+          const score = distTerm + Math.min(territory.wallDist[idx], 12) * 0.3 + neutralBonus;
+          if (score > bestScore) {
+            bestScore = score;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      return bestX !== -1 ? { x: bestX, y: bestY } : null;
+    };
+
+    const tier1 = runTier1(2) ?? runTier1(1);
+    if (tier1) return tier1;
+
+    // Tier 2 (Crowded Map Fallback): relax bot territory/buffers while strictly excluding
+    // other living human's territory + buffer and all active live trails
+    const humanBufferTier2 = STARTING_BASE_RADIUS_CELLS + 1;
+    const trailBufferTier2 = STARTING_BASE_RADIUS_CELLS;
+
+    const runTier2 = (minWallDist: number, stride: number): { x: number; y: number } | null => {
+      let bestX = -1;
+      let bestY = -1;
+      let bestScore = -Infinity;
+      for (let y = 1; y < height - 1; y += stride) {
+        const row = y * width;
+        for (let x = 1; x < width - 1; x += stride) {
+          const idx = row + x;
+          if (territory.grid[idx] === WALL_CELL || territory.wallDist[idx] < minWallDist) continue;
+          if (territory.trailGrid[idx] !== 0) continue;
+          if (hasLiveTrailInDisk(x, y, trailBufferTier2)) continue;
+          if (hasOwnerInDisk(x, y, humanBufferTier2, otherHumanIds)) continue;
+
+          let minHumanD2 = Infinity;
+          for (let k = 0; k < otherHumans.length; k++) {
+            const h = otherHumans[k];
+            const d2 = (x - h.x / cellSize) ** 2 + (y - h.y / cellSize) ** 2;
+            if (d2 < minHumanD2) minHumanD2 = d2;
+          }
+          const distTerm = Number.isFinite(minHumanD2) ? Math.sqrt(minHumanD2) : 60;
+          const neutralBonus = territory.grid[idx] === 0 ? 4 : 0;
+          const score = distTerm + Math.min(territory.wallDist[idx], 12) * 0.25 + neutralBonus;
+          if (score > bestScore) {
+            bestScore = score;
+            bestX = x;
+            bestY = y;
+          }
+        }
+      }
+      return bestX !== -1 ? { x: bestX, y: bestY } : null;
+    };
+
+    const tier2 = runTier2(2, 2) ?? runTier2(2, 1) ?? runTier2(1, 1);
+    if (tier2) return tier2;
+
+    // Tier 3 (Last-Resort Guaranteed Fallback): deterministic scan of all playable cells
+    // strictly outside any active live trail, maximizing distance from the other human
+    let fallbackX = -1;
+    let fallbackY = -1;
+    let fallbackScore = -Infinity;
+
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        const idx = row + x;
+        if (territory.grid[idx] === WALL_CELL) continue;
+        if (territory.trailGrid[idx] !== 0) continue;
+
+        let minHumanD2 = Infinity;
+        for (let k = 0; k < otherHumans.length; k++) {
+          const h = otherHumans[k];
+          const d2 = (x - h.x / cellSize) ** 2 + (y - h.y / cellSize) ** 2;
+          if (d2 < minHumanD2) minHumanD2 = d2;
+        }
+        const distTerm = Number.isFinite(minHumanD2) ? Math.sqrt(minHumanD2) : 60;
+        const diskClearOfTrailsBonus = hasLiveTrailInDisk(x, y, STARTING_BASE_RADIUS_CELLS)
+          ? 0
+          : 10000;
+        const notOtherHumanOwnerBonus = otherHumanIds.has(territory.grid[idx]) ? 0 : 1000;
+        const score =
+          diskClearOfTrailsBonus +
+          notOtherHumanOwnerBonus +
+          distTerm +
+          territory.wallDist[idx] * 0.2;
+
+        if (score > fallbackScore) {
+          fallbackScore = score;
+          fallbackX = x;
+          fallbackY = y;
+        }
+      }
+    }
+
+    if (fallbackX !== -1) {
+      return { x: fallbackX, y: fallbackY };
+    }
+    const defaultAnchor = arenaMask.humanSpawns[0];
+    return { x: defaultAnchor.x, y: defaultAnchor.y };
+  }
+
+  function respawnHuman2P(
+    victim: Entity,
+    bankedDelta: number,
+    events: GameEvent[],
+  ): void {
+    const spawn = findSafe2PHumanRespawnCell(victim.id);
+    const angle = computeSafeInitialAngle(spawn.x, spawn.y);
+
+    victim.startingBaseCells = territory.stampBase(
+      victim.id,
+      spawn.x,
+      spawn.y,
+      STARTING_BASE_RADIUS_CELLS,
+    );
+    victim.alive = true;
+    victim.x = (spawn.x + 0.5) * cellSize;
+    victim.y = (spawn.y + 0.5) * cellSize;
+    victim.angle = angle;
+    victim.targetAngle = angle;
+    victim.inTerritory = true;
+    victim.trailCells.length = 0;
+    victim.invulnerableTimer = RESPAWN_INVULN_SEC;
+
+    // Prevent Phase C in the same tick from tracing stale pre-death cells
+    const entityIdx = entities.indexOf(victim);
+    if (entityIdx !== -1) {
+      movedMask[entityIdx] = 0;
+      prevCellsX[entityIdx] = spawn.x;
+      prevCellsY[entityIdx] = spawn.y;
+      currCellsX[entityIdx] = spawn.x;
+      currCellsY[entityIdx] = spawn.y;
+    }
+
+    syncOwnershipStats();
+
+    events.push({
+      type: 'PLAYER_RESPAWN',
+      entityId: victim.id,
+      playerSlot: victim.playerSlot!,
+      x: victim.x,
+      y: victim.y,
+      bankedDelta,
+      newBankedPercent: victim.bankedPercent,
+      attempts: victim.attempts,
+    });
+  }
+
+  function awardPinConquests(human: Entity, events: GameEvent[]): void {
     if (!human.isHuman || !human.alive || phase !== 'PLAYING') return;
 
     // Permanently award any arena pin whose grid cell is now owned by this human
-    // (Pre-conquered pins are already inside human.conqueredPinIds and NEVER re-fire PIN_CONQUERED)
+    // (Pre-conquered pins in 1P are already inside human.conqueredPinIds and NEVER re-fire PIN_CONQUERED)
     for (let i = 0; i < arenaMask.pins.length; i++) {
       const pin = arenaMask.pins[i];
       if (human.conqueredPinIds.includes(pin.id)) continue;
@@ -754,16 +1026,22 @@ export function createEngine(
         });
       }
     }
+  }
 
+  /**
+   * Order-independent end-of-tick victory evaluation.
+   * Evaluates ALL humans after all captures/pin awards on this tick so array order
+   * (P1 vs P2) never grants unfair priority on simultaneous same-tick completion.
+   */
+  function evaluateEndOfTickVictory(events: GameEvent[]): void {
+    if (phase !== 'PLAYING') return;
     const totalPins = arenaMask.pins.length;
-    const allPinsConquered =
-      totalPins === 0 || human.conqueredPinIds.length >= totalPins;
 
     if (mode === '1p') {
-      // Strict Dual Victory in 1P (mid-attempt supported):
-      // 1) bankedPercent + currentAttemptPercent >= 99.95
-      // 2) ALL arena pins conquered
-      const rawTotal = initialBankedPercent + human.attemptPercent;
+      const p1 = entities.find((e) => e.isHuman && e.playerSlot === 1);
+      if (!p1 || !p1.alive) return;
+      const allPinsConquered = totalPins === 0 || p1.conqueredPinIds.length >= totalPins;
+      const rawTotal = initialBankedPercent + p1.attemptPercent;
       if (rawTotal >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
         phase = 'VICTORY';
         victoryStars = computeAttemptStars(priorAttempts + 1);
@@ -771,19 +1049,121 @@ export function createEngine(
           type: 'VICTORY',
           stars: victoryStars,
           percent: 100,
-          conqueredPinIds: [...human.conqueredPinIds],
+          conqueredPinIds: [...p1.conqueredPinIds],
         });
       }
       return;
     }
 
-    // 2P decisive round victory (area threshold OR all pins)
-    const reachedVictoryArea = human.percent >= victoryPercent;
-    if (reachedVictoryArea || (totalPins > 0 && allPinsConquered)) {
+    // 2P: evaluate ALL living humans simultaneously (totalProgress >= 99.95% AND all arena pins)
+    const qualifyingWinners: Entity[] = [];
+    for (let i = 0; i < entities.length; i++) {
+      const h = entities[i];
+      if (!h.isHuman || !h.alive) continue;
+      const allPinsConquered = totalPins === 0 || h.conqueredPinIds.length >= totalPins;
+      const totalProgress = Math.min(100, h.bankedPercent + h.attemptPercent);
+      if (totalProgress >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
+        qualifyingWinners.push(h);
+      }
+    }
+
+    if (qualifyingWinners.length === 1) {
       phase = 'ROUND_OVER_DELAY';
       phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
       pendingTerminalPhase = 'ROUND_OVER';
-      pendingWinnerSlot = human.playerSlot;
+      pendingWinnerSlot = qualifyingWinners[0].playerSlot;
+      pendingIsDraw = false;
+    } else if (qualifyingWinners.length >= 2) {
+      phase = 'ROUND_OVER_DELAY';
+      phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
+      pendingTerminalPhase = 'ROUND_OVER';
+      pendingWinnerSlot = null;
+      pendingIsDraw = true;
+    }
+  }
+
+  function eliminateEntitiesBatch(
+    batch: ReadonlyArray<{
+      victim: Entity;
+      killer: Entity | null;
+      reason: EliminationReason;
+    }>,
+    events: GameEvent[],
+  ): void {
+    const activeBatch = batch.filter((item) => item.victim.alive);
+    if (activeBatch.length === 0) return;
+
+    // 1. CRITICAL: Snapshot live ownership & attemptPercent for ALL victims BEFORE clearing ANY territory!
+    const snapshots = activeBatch.map(({ victim, killer, reason }) => {
+      const liveOwned =
+        reason === 'zero_territory' ? 0 : territory.getOwnedCount(victim.id);
+      const livePercent = Number(
+        ((liveOwned / Math.max(1, territory.totalPlayableCells)) * 100).toFixed(2),
+      );
+      const liveAttemptPct =
+        reason === 'zero_territory'
+          ? 0
+          : computeAttemptPercent(
+              liveOwned,
+              victim.startingBaseCells,
+              territory.totalPlayableCells,
+            );
+      preDeathPercent.set(victim.id, livePercent);
+      preDeathOwned.set(victim.id, liveOwned);
+      if (victim.isHuman && mode === '1p') {
+        preDeathAttemptPercent = liveAttemptPct;
+      }
+      return {
+        victim,
+        killer,
+        reason,
+        liveAttemptPct,
+        deathX: victim.x,
+        deathY: victim.y,
+      };
+    });
+
+    // 2. Credit killers, clear territory & trails, emit ELIMINATION for every victim
+    for (let i = 0; i < snapshots.length; i++) {
+      const { victim, killer, reason, deathX, deathY } = snapshots[i];
+      if (killer && killer.id !== victim.id) {
+        killer.eliminations++;
+      }
+      victim.alive = false;
+      territory.clearEntity(victim.id, victim.trailCells);
+      events.push({
+        type: 'ELIMINATION',
+        victimId: victim.id,
+        killerId: killer && killer.id !== victim.id ? killer.id : null,
+        reason,
+        x: deathX,
+        y: deathY,
+      });
+    }
+
+    syncOwnershipStats();
+
+    // 3. Post-elimination behavior:
+    //    - 2P human: bank pre-clear attemptPercent into match-scoped bankedPercent & respawn immediately!
+    //    - 1P human: end attempt via ROUND_OVER_DELAY -> GAME_OVER
+    //    - Bot: schedule bot respawn timer
+    for (let i = 0; i < snapshots.length; i++) {
+      const { victim, liveAttemptPct } = snapshots[i];
+      if (victim.isHuman) {
+        if (mode === '2p') {
+          victim.bankedPercent = Math.min(100, victim.bankedPercent + liveAttemptPct);
+          victim.attempts += 1;
+          respawnHuman2P(victim, liveAttemptPct, events);
+        } else if (phase === 'PLAYING') {
+          phase = 'ROUND_OVER_DELAY';
+          phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
+          pendingTerminalPhase = 'GAME_OVER';
+          pendingWinnerSlot = null;
+          pendingIsDraw = false;
+        }
+      } else if (victim.botState) {
+        victim.botState.respawnTimer = BOT_RESPAWN_DELAY_SEC;
+      }
     }
   }
 
@@ -793,63 +1173,7 @@ export function createEngine(
     reason: EliminationReason,
     events: GameEvent[],
   ): void {
-    if (!victim.alive) return;
-
-    // CRITICAL: Snapshot live ownership & attemptPercent IMMEDIATELY BEFORE clearing territory!
-    const liveOwned =
-      reason === 'zero_territory' ? 0 : territory.getOwnedCount(victim.id);
-    const livePercent = Number(
-      ((liveOwned / Math.max(1, territory.totalPlayableCells)) * 100).toFixed(2),
-    );
-    preDeathPercent.set(victim.id, livePercent);
-    preDeathOwned.set(victim.id, liveOwned);
-
-    if (victim.isHuman && mode === '1p') {
-      preDeathAttemptPercent =
-        reason === 'zero_territory'
-          ? 0
-          : computeAttemptPercent(
-              liveOwned,
-              victim.startingBaseCells,
-              territory.totalPlayableCells,
-            );
-    }
-
-    if (killer && killer.id !== victim.id) {
-      killer.eliminations++;
-    }
-
-    const deathX = victim.x;
-    const deathY = victim.y;
-
-    victim.alive = false;
-    territory.clearEntity(victim.id, victim.trailCells);
-    syncOwnershipStats();
-
-    events.push({
-      type: 'ELIMINATION',
-      victimId: victim.id,
-      killerId: killer && killer.id !== victim.id ? killer.id : null,
-      reason,
-      x: deathX,
-      y: deathY,
-    });
-
-    if (victim.isHuman) {
-      // Both 1P (end attempt -> summary card) and 2P (first elimination -> decisive round over)
-      // transition through ROUND_OVER_DELAY (0.6s freeze).
-      if (phase === 'PLAYING') {
-        phase = 'ROUND_OVER_DELAY';
-        phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
-        pendingTerminalPhase = mode === '1p' ? 'GAME_OVER' : 'ROUND_OVER';
-        pendingWinnerSlot = null;
-      }
-      return;
-    }
-
-    if (victim.botState) {
-      victim.botState.respawnTimer = BOT_RESPAWN_DELAY_SEC;
-    }
+    eliminateEntitiesBatch([{ victim, killer, reason }], events);
   }
 
   function tryRespawnBot(bot: Entity): void {
@@ -918,6 +1242,7 @@ export function createEngine(
           events.push({
             type: 'ROUND_OVER',
             winnerSlot,
+            isDraw: pendingIsDraw,
             scores: build2PScores(),
           });
         } else {
@@ -1107,9 +1432,18 @@ export function createEngine(
           } else if (b.ownedCells > a.ownedCells) {
             eliminateEntity(a, b, 'head_on', events);
           } else {
-            // Equal territory: mutual elimination
-            eliminateEntity(a, b, 'head_on', events);
-            eliminateEntity(b, a, 'head_on', events);
+            // Equal territory: simultaneous batch mutual elimination (snapshots BOTH before clearing)
+            eliminateEntitiesBatch(
+              [
+                { victim: a, killer: b, reason: 'head_on' },
+                { victim: b, killer: a, reason: 'head_on' },
+              ],
+              events,
+            );
+          }
+
+          if (!a.alive || a.invulnerableTimer > 0) {
+            break;
           }
         }
       }
@@ -1199,7 +1533,7 @@ export function createEngine(
             }
 
             if (e.isHuman) {
-              checkPinConquestsAndVictory(e, events);
+              awardPinConquests(e, events);
             }
           }
           e.inTerritory = true;
@@ -1224,6 +1558,9 @@ export function createEngine(
         }
       }
     }
+
+    // 5. Phase D: Order-independent end-of-tick victory check (evaluates all humans simultaneously)
+    evaluateEndOfTickVictory(events);
   }
 
   return {
@@ -1313,6 +1650,7 @@ export function createEngine(
         elapsedSec,
         phaseDelayRemaining,
         winnerSlot: pendingWinnerSlot,
+        isDraw: pendingIsDraw,
         victoryStars,
         botRespawnsPaused,
         initialBankedPercent,

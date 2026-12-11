@@ -22,6 +22,12 @@ import {
   type AvatarShapePreferences,
 } from './core/render/avatarShapes';
 import {
+  flushPendingLeaderboardDeletes,
+  isNavigatorOnline,
+  isOnlineLeaderboardConfigured,
+  syncProfileToLeaderboard,
+} from './core/online/leaderboardService';
+import {
   createProfileStore,
   type CreateProfileInput,
   type ProfileStore,
@@ -105,6 +111,59 @@ export default function App() {
       : saved;
   });
   const [showMatchLeaderboard, setShowMatchLeaderboard] = useState(false);
+  const syncInFlightRef = useRef(false);
+  const syncPendingQueueRef = useRef(false);
+
+  const runBackgroundLeaderboardSync = useCallback(async () => {
+    if (!isOnlineLeaderboardConfigured() || !isNavigatorOnline()) {
+      return;
+    }
+    if (syncInFlightRef.current) {
+      syncPendingQueueRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    try {
+      do {
+        syncPendingQueueRef.current = false;
+        const ps = profileStoreRef.current;
+        if (!ps) break;
+
+        const currentState = ps.getState();
+        if (currentState.pendingDeletes.length > 0) {
+          const delRes = await flushPendingLeaderboardDeletes(currentState.pendingDeletes);
+          if (delRes.removedProfileIds.length > 0) {
+            ps.removePendingDeletes(delRes.removedProfileIds);
+          }
+        }
+
+        const freshState = ps.getState();
+        for (const profile of freshState.profiles) {
+          if (!profile.onlineEnabled || !profile.pendingSync) continue;
+          const prog =
+            profile.id === freshState.activeProfileId && storeRef.current
+              ? storeRef.current.getState()
+              : ps.readProfileProgress(profile.id);
+          const syncRes = await syncProfileToLeaderboard(profile, prog);
+          if (syncRes.ok) {
+            ps.markProfileSynced(profile.id);
+          }
+        }
+        setProfilesState(ps.getState());
+      } while (syncPendingQueueRef.current && isNavigatorOnline());
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    void runBackgroundLeaderboardSync();
+    const onOnline = () => {
+      void runBackgroundLeaderboardSync();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [runBackgroundLeaderboardSync]);
   const [packData, setPackData] = useState<LoadedPackData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -444,9 +503,10 @@ export default function App() {
         });
         setProgress(next);
         syncDailyProgressDelta(prev, next, 0);
+        void runBackgroundLeaderboardSync();
       }
     },
-    [activeArenaId, matchConfig, syncDailyProgressDelta],
+    [activeArenaId, matchConfig, runBackgroundLeaderboardSync, syncDailyProgressDelta],
   );
 
   const handleBankAttempt = useCallback(
@@ -469,8 +529,9 @@ export default function App() {
           ? next.fullEgyptStats.attempts
           : (next.governorateStats[payload.arenaId]?.attempts ?? 0);
       syncDailyProgressDelta(prev, next, Math.max(0, nextAttempts - prevAttempts));
+      void runBackgroundLeaderboardSync();
     },
-    [syncDailyProgressDelta],
+    [runBackgroundLeaderboardSync, syncDailyProgressDelta],
   );
 
   const handleReplayAttemptEnd = useCallback(
@@ -531,8 +592,9 @@ export default function App() {
         next,
         replayActive && summary.phase === 'VICTORY' ? 1 : 0,
       );
+      void runBackgroundLeaderboardSync();
     },
-    [packData, syncDailyProgressDelta],
+    [packData, runBackgroundLeaderboardSync, syncDailyProgressDelta],
   );
 
   const handleUpdatePreferences = useCallback(
@@ -634,8 +696,17 @@ export default function App() {
           saveAvatarShapePrefs({ ...prev, player1Shape: updated.avatarShape }),
         );
       }
+      if (
+        patch.onlineEnabled !== undefined ||
+        (updated.onlineEnabled &&
+          (patch.publicNickname !== undefined ||
+            patch.colorId !== undefined ||
+            patch.avatarShape !== undefined))
+      ) {
+        void runBackgroundLeaderboardSync();
+      }
     },
-    [],
+    [runBackgroundLeaderboardSync],
   );
 
   const handleDeleteProfile = useCallback((profileId: string) => {
@@ -656,7 +727,10 @@ export default function App() {
         saveAvatarShapePrefs({ ...prev, player1Shape: active.avatarShape }),
       );
     }
-  }, []);
+    if (res.deleted && res.state.pendingDeletes.length > 0) {
+      void runBackgroundLeaderboardSync();
+    }
+  }, [runBackgroundLeaderboardSync]);
 
   const readProfileProgress = useCallback(
     (profileId: string): ProgressState => {

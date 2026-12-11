@@ -105,6 +105,8 @@ export interface ProfileStore {
     delta: DailyDeltaInput,
     now?: Date
   ) => PlayerProfile | null;
+  markProfileSynced: (profileId: string, syncedAt?: string) => PlayerProfile | null;
+  removePendingDeletes: (profileIds: readonly string[]) => ProfilesState;
   readProfileProgress: (profileId: string) => ProgressState;
 }
 
@@ -529,26 +531,59 @@ export function createProfileStore(
     const target = state.profiles.find((p) => p.id === profileId);
     if (!target) return null;
 
+    let publicFieldChanged = false;
+
     if (patch.name !== undefined) {
       target.name = sanitizeProfileName(patch.name, target.name);
     }
     if (patch.colorId !== undefined) {
-      target.colorId = normalizeProfileColorId(patch.colorId, target.colorId);
+      const nextColor = normalizeProfileColorId(patch.colorId, target.colorId);
+      if (nextColor !== target.colorId) publicFieldChanged = true;
+      target.colorId = nextColor;
     }
     if (patch.avatarShape !== undefined) {
-      target.avatarShape = normalizeProfileAvatarShape(patch.avatarShape, target.avatarShape);
+      const nextShape = normalizeProfileAvatarShape(patch.avatarShape, target.avatarShape);
+      if (nextShape !== target.avatarShape) publicFieldChanged = true;
+      target.avatarShape = nextShape;
     }
     if (patch.publicNickname !== undefined) {
-      target.publicNickname = normalizePublicNickname(patch.publicNickname, rng);
-    }
-    if (typeof patch.onlineEnabled === 'boolean') {
-      target.onlineEnabled = patch.onlineEnabled;
+      const nextNickname = normalizePublicNickname(patch.publicNickname, rng);
+      if (nextNickname !== target.publicNickname) publicFieldChanged = true;
+      target.publicNickname = nextNickname;
     }
 
-    target.updatedAt = now.toISOString();
-    if (target.onlineEnabled || target.lastSyncedAt !== null) {
+    const nowIso = now.toISOString();
+
+    if (typeof patch.onlineEnabled === 'boolean') {
+      if (patch.onlineEnabled) {
+        target.onlineEnabled = true;
+        target.pendingSync = true;
+        state.pendingDeletes = state.pendingDeletes.filter(
+          (entry) => entry.profileId !== target.id
+        );
+      } else {
+        const wasOnlineOrSynced = target.onlineEnabled || target.lastSyncedAt !== null;
+        target.onlineEnabled = false;
+        target.pendingSync = false;
+        if (wasOnlineOrSynced) {
+          target.lastSyncedAt = null;
+          const alreadyQueued = state.pendingDeletes.some(
+            (entry) => entry.profileId === target.id
+          );
+          if (!alreadyQueued) {
+            state.pendingDeletes.push({
+              profileId: target.id,
+              writeToken: target.writeToken,
+              deletedAt: nowIso,
+            });
+          }
+        }
+      }
+    } else if (target.onlineEnabled && publicFieldChanged) {
       target.pendingSync = true;
     }
+
+    target.updatedAt = nowIso;
 
     persist();
     return cloneProfile(target);
@@ -631,6 +666,32 @@ export function createProfileStore(
     return cloneProfile(target);
   }
 
+  function markProfileSynced(
+    profileId: string,
+    syncedAt: string = new Date().toISOString()
+  ): PlayerProfile | null {
+    const target = state.profiles.find((p) => p.id === profileId);
+    if (!target) return null;
+    target.pendingSync = false;
+    target.lastSyncedAt = syncedAt;
+    target.updatedAt = syncedAt;
+    persist();
+    return cloneProfile(target);
+  }
+
+  function removePendingDeletes(profileIds: readonly string[]): ProfilesState {
+    if (profileIds.length === 0) return getState();
+    const removeSet = new Set(profileIds);
+    const nextDeletes = state.pendingDeletes.filter(
+      (entry) => !removeSet.has(entry.profileId)
+    );
+    if (nextDeletes.length === state.pendingDeletes.length) {
+      return getState();
+    }
+    state.pendingDeletes = nextDeletes;
+    return persist();
+  }
+
   function readProfileProgress(profileId: string): ProgressState {
     const store = createProgressStore(safeStorage, getProfileProgressStorageKey(profileId));
     return store.load();
@@ -646,6 +707,8 @@ export function createProfileStore(
     updateProfile,
     deleteProfile,
     recordDailyDelta,
+    markProfileSynced,
+    removePendingDeletes,
     readProfileProgress,
   };
 }

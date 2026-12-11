@@ -5,8 +5,19 @@ import {
   computeDailyScore,
   computeProfileStats,
 } from '../core/game/scoring';
+import {
+  fetchDailyLeaderboard,
+  fetchGlobalLeaderboard,
+  isNavigatorOnline,
+  isOnlineLeaderboardConfigured,
+  type DailyLeaderboardRow,
+  type GlobalLeaderboardRow,
+} from '../core/online/leaderboardService';
 import { PLAYER_COLORS } from '../core/render/palette';
-import type { ProfilesState } from '../core/storage/profileStore';
+import {
+  getCairoDateString,
+  type ProfilesState,
+} from '../core/storage/profileStore';
 import type { ProgressState } from '../core/storage/progressStore';
 import { HkGamesLogo } from './HkGamesLogo';
 import { AvatarShapeIcon } from './SetupModal';
@@ -36,6 +47,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<LeaderboardTab>('local');
+  const [isOnline, setIsOnline] = useState<boolean>(() => isNavigatorOnline());
+  const isConfigured = isOnlineLeaderboardConfigured();
+
+  const [globalRows, setGlobalRows] = useState<GlobalLeaderboardRow[]>([]);
+  const [dailyRows, setDailyRows] = useState<DailyLeaderboardRow[]>([]);
+  const [loadingRemote, setLoadingRemote] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -48,6 +67,56 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    const updateNet = () => setIsOnline(isNavigatorOnline());
+    window.addEventListener('online', updateNet);
+    window.addEventListener('offline', updateNet);
+    return () => {
+      window.removeEventListener('online', updateNet);
+      window.removeEventListener('offline', updateNet);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'local') return;
+    if (!isConfigured || !isOnline) {
+      setLoadingRemote(false);
+      setRemoteError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingRemote(true);
+    setRemoteError(null);
+
+    const runFetch = async () => {
+      if (activeTab === 'global') {
+        const res = await fetchGlobalLeaderboard(50);
+        if (cancelled) return;
+        setLoadingRemote(false);
+        if (res.ok) {
+          setGlobalRows(res.rows);
+        } else if (!res.skipped) {
+          setRemoteError('تعذر تحديث اللوحة الآن — جرّب مرة أخرى.');
+        }
+      } else {
+        const res = await fetchDailyLeaderboard(getCairoDateString(), 50);
+        if (cancelled) return;
+        setLoadingRemote(false);
+        if (res.ok) {
+          setDailyRows(res.rows);
+        } else if (!res.skipped) {
+          setRemoteError('تعذر تحديث قائمة أبطال اليوم الآن — جرّب مرة أخرى.');
+        }
+      }
+    };
+
+    void runFetch();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, isConfigured, isOnline, reloadNonce]);
 
   const rankedLocalEntries = useMemo(() => {
     return profilesState.profiles
@@ -81,6 +150,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   );
   const activeEntry =
     (activeIndex >= 0 ? rankedLocalEntries[activeIndex] : rankedLocalEntries[0]) ?? null;
+  const activeProfileId = activeEntry?.profile.id ?? profilesState.activeProfileId;
+
+  const canQueryOnline = isConfigured && isOnline;
 
   return (
     <div
@@ -281,16 +353,120 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
           {activeTab === 'daily' && (
             <div data-testid="leaderboard-daily-panel" className="space-y-3">
-              <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-center">
-                <div className="text-3xl">☀️</div>
-                <h3 className="mt-1 text-base font-black text-slate-900">
-                  أبطال اليوم (تحديث قادم)
-                </h3>
-                <p className="mt-1 text-xs font-bold leading-relaxed text-slate-700">
-                  لوحة أبطال اليوم تستخدم الألقاب الآمنة فقط وتتطلب موافقة ولي الأمر
-                  وتفعيل المزامنة الأونلاين في المرحلة القادمة (تعمل أوفلاين بدون اتصال الآن).
-                </p>
-              </div>
+              {!canQueryOnline ? (
+                <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 text-center">
+                  <div className="text-3xl">☀️</div>
+                  <h3 className="mt-1 text-base font-black text-slate-900">
+                    {!isOnline
+                      ? 'أبطال اليوم (غير متصل بالإنترنت)'
+                      : 'أبطال اليوم (الوضع الأوفلاين نشط)'}
+                  </h3>
+                  <p className="mt-1 text-xs font-bold leading-relaxed text-slate-700">
+                    {!isOnline
+                      ? 'أنت تلعب أوفلاين حالياً — سيتم تحميل قائمة أبطال اليوم فور عودة الاتصال بالإنترنت.'
+                      : 'مشاركة الألقاب الآمنة تعمل عند ضبط خادم الترتيب وموافقة ولي الأمر في ملف اللاعب.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {activeEntry && !activeEntry.profile.onlineEnabled && (
+                    <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-bold text-sky-900">
+                      مشاركة نتيجتك اليوم تتطلب تفعيل المزامنة الأونلاين عبر بوابة ولي الأمر في
+                      ملف اللاعب (الاسم الحقيقي لا يغادر الجهاز أبداً).
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-600">
+                      توقيت القاهرة ({getCairoDateString()})
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="leaderboard-refresh-button"
+                      onClick={() => {
+                        playUiTap();
+                        setReloadNonce((n) => n + 1);
+                      }}
+                      className="min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50"
+                    >
+                      تحديث ↻
+                    </button>
+                  </div>
+
+                  {loadingRemote && (
+                    <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center text-sm font-black text-slate-600">
+                      جارٍ تحميل أبطال اليوم...
+                    </div>
+                  )}
+
+                  {remoteError && !loadingRemote && (
+                    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-center text-xs font-bold text-rose-700">
+                      {remoteError}
+                    </div>
+                  )}
+
+                  {!loadingRemote && !remoteError && dailyRows.length === 0 && (
+                    <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center text-xs font-bold text-slate-600">
+                      لا توجد نتائج مسجلة اليوم حتى الآن — كن أول بطل يفتح محافظة اليوم!
+                    </div>
+                  )}
+
+                  {dailyRows.map((row, idx) => {
+                    const isSelf = row.profile_id === activeProfileId;
+                    const theme = PLAYER_COLORS[row.color_id];
+                    return (
+                      <div
+                        key={row.profile_id}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 p-3 ${
+                          isSelf
+                            ? 'border-[#007BFF] bg-[#F0F8FF]'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-black text-slate-900">
+                            {rankBadge(idx)}
+                          </span>
+                          <AvatarShapeIcon
+                            shapeId={row.avatar_shape}
+                            fill={theme.fill}
+                            stroke={theme.avatarBorder ?? theme.depth}
+                            className="h-8 w-8 shrink-0"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-black text-slate-900">
+                              {row.public_nickname}
+                            </span>
+                            {isSelf && (
+                              <span className="rounded-full bg-[#007BFF] px-2 py-0.5 text-[10px] font-black text-white">
+                                أنت
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
+                          <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-amber-900">
+                            {row.daily_score} نقطة
+                          </span>
+                          <span className="rounded-xl bg-emerald-100 px-2 py-1 text-emerald-900">
+                            {row.daily_govs} محافظة
+                          </span>
+                          <span className="rounded-xl bg-sky-100 px-2 py-1 text-sky-900">
+                            {row.daily_centers} مركز
+                          </span>
+                          <span className="rounded-xl bg-yellow-100 px-2 py-1 text-yellow-900">
+                            ★ {row.daily_stars}
+                          </span>
+                          <span className="rounded-xl bg-slate-100 px-2 py-1 text-slate-700">
+                            {row.daily_attempts} محاولة
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
 
               {activeEntry && (
                 <div className="rounded-2xl border-2 border-slate-200 bg-white p-4">
@@ -336,16 +512,120 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
           {activeTab === 'global' && (
             <div data-testid="leaderboard-global-panel" className="space-y-3">
-              <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 text-center">
-                <div className="text-3xl">🌍</div>
-                <h3 className="mt-1 text-base font-black text-slate-900">
-                  لوحة الأفضل عالمياً (أوفلاين)
-                </h3>
-                <p className="mt-1 text-xs font-bold leading-relaxed text-slate-700">
-                  الترتيب العالمي يستخدم الألقاب الآمنة فقط ويتطلب موافقة ولي الأمر
-                  وتفعيل الأونلاين في المرحلة القادمة — اللعب والحفظ محليان 100% الآن.
-                </p>
-              </div>
+              {!canQueryOnline ? (
+                <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 text-center">
+                  <div className="text-3xl">🌍</div>
+                  <h3 className="mt-1 text-base font-black text-slate-900">
+                    {!isOnline
+                      ? 'الأفضل عالمياً (غير متصل بالإنترنت)'
+                      : 'لوحة الأفضل عالمياً (الوضع الأوفلاين نشط)'}
+                  </h3>
+                  <p className="mt-1 text-xs font-bold leading-relaxed text-slate-700">
+                    {!isOnline
+                      ? 'أنت تلعب أوفلاين حالياً — سيتم تحميل الترتيب العالمي فور عودة الاتصال بالإنترنت.'
+                      : 'الترتيب العالمي يستخدم الألقاب الآمنة فقط عند ربط الخادم وموافقة ولي الأمر — اللعب والحفظ محليان 100%.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {activeEntry && !activeEntry.profile.onlineEnabled && (
+                    <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-bold text-sky-900">
+                      مشاركة اسمك الآمن في الترتيب العالمي تتطلب تفعيل المزامنة الأونلاين عبر
+                      بوابة ولي الأمر في ملف اللاعب.
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-600">
+                      أفضل 50 بطلاً حول العالم (باللقب الآمن فقط)
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="leaderboard-refresh-button"
+                      onClick={() => {
+                        playUiTap();
+                        setReloadNonce((n) => n + 1);
+                      }}
+                      className="min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 text-xs font-black text-slate-800 hover:bg-slate-50"
+                    >
+                      تحديث ↻
+                    </button>
+                  </div>
+
+                  {loadingRemote && (
+                    <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center text-sm font-black text-slate-600">
+                      جارٍ تحميل الأفضل عالمياً...
+                    </div>
+                  )}
+
+                  {remoteError && !loadingRemote && (
+                    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-center text-xs font-bold text-rose-700">
+                      {remoteError}
+                    </div>
+                  )}
+
+                  {!loadingRemote && !remoteError && globalRows.length === 0 && (
+                    <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 text-center text-xs font-bold text-slate-600">
+                      لا توجد نتائج مسجلة بعد على الخادم.
+                    </div>
+                  )}
+
+                  {globalRows.map((row, idx) => {
+                    const isSelf = row.profile_id === activeProfileId;
+                    const theme = PLAYER_COLORS[row.color_id];
+                    return (
+                      <div
+                        key={row.profile_id}
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 p-3 ${
+                          isSelf
+                            ? 'border-[#007BFF] bg-[#F0F8FF]'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-black text-slate-900">
+                            {rankBadge(idx)}
+                          </span>
+                          <AvatarShapeIcon
+                            shapeId={row.avatar_shape}
+                            fill={theme.fill}
+                            stroke={theme.avatarBorder ?? theme.depth}
+                            className="h-8 w-8 shrink-0"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-black text-slate-900">
+                              {row.public_nickname}
+                            </span>
+                            {isSelf && (
+                              <span className="rounded-full bg-[#007BFF] px-2 py-0.5 text-[10px] font-black text-white">
+                                أنت
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
+                          <span className="rounded-xl bg-amber-100 px-2.5 py-1 text-amber-900">
+                            {row.total_score} نقطة
+                          </span>
+                          <span className="rounded-xl bg-emerald-100 px-2 py-1 text-emerald-900">
+                            {row.completed_govs}/{totalGovernorates}
+                          </span>
+                          <span className="rounded-xl bg-sky-100 px-2 py-1 text-sky-900">
+                            {row.conquered_centers}/{totalPlayableCenters}
+                          </span>
+                          <span className="rounded-xl bg-yellow-100 px-2 py-1 text-yellow-900">
+                            ★ {row.total_stars}
+                          </span>
+                          <span className="rounded-xl bg-slate-100 px-2 py-1 text-slate-700">
+                            {row.total_attempts} محاولة
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
             </div>
           )}
         </div>

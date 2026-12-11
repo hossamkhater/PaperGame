@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminUnitKind } from '../content/packs/types';
 import { playGameEventSfx, playUiTap } from '../core/audio/sfx';
+import { formatConquestDisplayPercent } from '../core/game/constants';
 import { createEngine, type GameEngine } from '../core/game/engine';
 import type {
   GameConfig,
@@ -132,6 +133,9 @@ function buildHudSnapshot(
       colorId: p1Entity.colorId,
       percent: p1Entity.percent,
       attemptPercent: liveAttemptPct,
+      bankedPercent: p1Entity.bankedPercent,
+      totalProgress: Math.min(100, p1Entity.bankedPercent + liveAttemptPct),
+      attempts: p1Entity.attempts,
       conqueredCount: p1Entity.conqueredPinIds.length,
       alive: p1Entity.alive,
     },
@@ -143,6 +147,9 @@ function buildHudSnapshot(
           colorId: p2Entity.colorId,
           percent: p2Entity.percent,
           attemptPercent: p2Entity.attemptPercent,
+          bankedPercent: p2Entity.bankedPercent,
+          totalProgress: Math.min(100, p2Entity.bankedPercent + p2Entity.attemptPercent),
+          attempts: p2Entity.attempts,
           conqueredCount: p2Entity.conqueredPinIds.length,
           alive: p2Entity.alive,
         }
@@ -199,9 +206,11 @@ function buildEndMatchSummary(
     mode: config.mode,
     stars: snap.victoryStars,
     winnerSlot: snap.winnerSlot,
+    isDraw: snap.isDraw,
     p1Name: p1.name,
     p1ColorId: p1.colorId,
     p1Percent: p1.percent,
+    p1TotalProgress: Math.min(100, p1.bankedPercent + p1.attemptPercent),
     p1ConqueredNames: p1.conqueredPinIds.map((id) => pinNameById.get(id) ?? id),
     p1ConqueredPinIds: [...p1.conqueredPinIds],
     initialBankedPercent: snap.initialBankedPercent,
@@ -214,6 +223,9 @@ function buildEndMatchSummary(
     p2Name: p2?.name,
     p2ColorId: p2?.colorId,
     p2Percent: p2?.percent,
+    p2TotalProgress: p2
+      ? Math.min(100, p2.bankedPercent + p2.attemptPercent)
+      : undefined,
     p2ConqueredNames: p2
       ? p2.conqueredPinIds.map((id) => pinNameById.get(id) ?? id)
       : undefined,
@@ -285,12 +297,18 @@ export default function GameView({
 
   const toastSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const respawnToastTimerP1Ref = useRef<number | null>(null);
+  const respawnToastTimerP2Ref = useRef<number | null>(null);
   const focusedPinIdRef = useRef<string | null>(null);
 
   // Lightweight throttled HUD state (<= 10Hz) + UI toggles
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [endSummary, setEndSummary] = useState<EndMatchSummary | null>(null);
   const [toast, setToast] = useState<HudToast | null>(null);
+  const [respawnToasts, setRespawnToasts] = useState<{
+    1: HudToast | null;
+    2: HudToast | null;
+  }>({ 1: null, 2: null });
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
   focusedPinIdRef.current = focusedPinId;
   const [mouseSteeringEnabled, setMouseSteeringEnabled] = useState<boolean>(
@@ -387,6 +405,20 @@ export default function GameView({
       setToast(null);
       toastTimerRef.current = null;
     }, 2400);
+  }, []);
+
+  const showRespawnToast = useCallback((slot: 1 | 2, text: string) => {
+    toastSeqRef.current += 1;
+    const id = toastSeqRef.current;
+    setRespawnToasts((prev) => ({ ...prev, [slot]: { id, text } }));
+    const timerRef = slot === 1 ? respawnToastTimerP1Ref : respawnToastTimerP2Ref;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      setRespawnToasts((prev) => ({ ...prev, [slot]: null }));
+      timerRef.current = null;
+    }, 1800);
   }, []);
 
   const clearAllHeldInputs = useCallback(() => {
@@ -575,6 +607,19 @@ export default function GameView({
                 ? 'محافظة'
                 : kindLabelAr(ev.kind);
             showToast(`تم فتح ${prefix} ${ev.nameAr}! 🏛️`);
+          } else if (ev.type === 'PLAYER_RESPAWN' && config.mode === '2p') {
+            const slot =
+              ev.playerSlot ?? engine.getEntityById(ev.entityId)?.playerSlot ?? null;
+            if (slot === 1 || slot === 2) {
+              forceHudFlush = true;
+              const deltaDisp = formatConquestDisplayPercent(ev.bankedDelta ?? 0);
+              const bankedDisp = formatConquestDisplayPercent(ev.newBankedPercent ?? 0);
+              const msg =
+                deltaDisp > 0
+                  ? `+${deltaDisp}% ← رصيد الفتح: ${bankedDisp}% — عدت للعب!`
+                  : `رصيد الفتح: ${bankedDisp}% — عدت للعب!`;
+              showRespawnToast(slot, msg);
+            }
           }
         }
       }
@@ -664,8 +709,16 @@ export default function GameView({
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
+      if (respawnToastTimerP1Ref.current !== null) {
+        window.clearTimeout(respawnToastTimerP1Ref.current);
+        respawnToastTimerP1Ref.current = null;
+      }
+      if (respawnToastTimerP2Ref.current !== null) {
+        window.clearTimeout(respawnToastTimerP2Ref.current);
+        respawnToastTimerP2Ref.current = null;
+      }
     };
-  }, [bankCurrentAttemptOnce, clearAllHeldInputs, config, showToast]);
+  }, [bankCurrentAttemptOnce, clearAllHeldInputs, config, showRespawnToast, showToast]);
 
   // Global keyboard, blur, visibilitychange (pause only — NEVER bank!), and pagehide (bank if > 0%)
   useEffect(() => {
@@ -910,6 +963,7 @@ export default function GameView({
           mode={config.mode}
           hud={hud}
           toast={toast}
+          respawnToasts={respawnToasts}
           muted={muted}
           mouseSteeringEnabled={mouseSteeringEnabled}
           showMouseSteerToggle={showMouseSteerToggle}

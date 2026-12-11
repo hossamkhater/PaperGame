@@ -16,9 +16,11 @@ export interface EndMatchSummary {
   mode: GameMode;
   stars: 1 | 2 | 3 | null;
   winnerSlot: PlayerSlot | null;
+  isDraw?: boolean;
   p1Name: string;
   p1ColorId: string;
   p1Percent: number;
+  p1TotalProgress?: number;
   p1ConqueredNames: string[];
   p1ConqueredPinIds: string[];
   /** 1P banked credit BEFORE this attempt */
@@ -36,6 +38,7 @@ export interface EndMatchSummary {
   p2Name?: string;
   p2ColorId?: string;
   p2Percent?: number;
+  p2TotalProgress?: number;
   p2ConqueredNames?: string[];
   p2ConqueredPinIds?: string[];
   totalPins: number;
@@ -108,7 +111,9 @@ export default function EndMatchOverlay({
   if (isVictory) {
     headline = `تم فتح ${summary.arenaNameAr}! 🎉`;
   } else if (is2P) {
-    if (summary.winnerSlot === 1) {
+    if (summary.isDraw) {
+      headline = 'تعادل رائع! كلاكما أتم الفتح في نفس اللحظة 🤝';
+    } else if (summary.winnerSlot === 1) {
       headline = `فاز ${summary.p1Name}! 🏆`;
     } else if (summary.winnerSlot === 2 && summary.p2Name) {
       headline = `فاز ${summary.p2Name}! 🏆`;
@@ -179,7 +184,11 @@ export default function EndMatchOverlay({
                   <span className="font-black text-slate-900">{summary.p1Name}</span>
                 </div>
                 <div className="mt-1 text-lg font-black text-slate-800">
-                  {summary.p1Percent.toFixed(1)}%
+                  رصيد الفتح:{' '}
+                  {formatConquestDisplayPercent(
+                    summary.p1TotalProgress ?? summary.p1Percent,
+                  )}
+                  %
                 </div>
                 <div className="text-xs font-bold text-slate-600">
                   {pinTerm}: {summary.p1ConqueredNames.length}/{summary.totalPins}
@@ -205,7 +214,11 @@ export default function EndMatchOverlay({
                   <span className="font-black text-slate-900">{summary.p2Name}</span>
                 </div>
                 <div className="mt-1 text-lg font-black text-slate-800">
-                  {(summary.p2Percent ?? 0).toFixed(1)}%
+                  رصيد الفتح:{' '}
+                  {formatConquestDisplayPercent(
+                    summary.p2TotalProgress ?? summary.p2Percent ?? 0,
+                  )}
+                  %
                 </div>
                 <div className="text-xs font-bold text-slate-600">
                   {pinTerm}: {(summary.p2ConqueredNames ?? []).length}/{summary.totalPins}

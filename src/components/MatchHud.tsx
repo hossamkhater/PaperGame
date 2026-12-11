@@ -23,6 +23,9 @@ export interface HudPlayerSummary {
   colorId: string;
   percent: number;
   attemptPercent: number;
+  bankedPercent: number;
+  totalProgress: number;
+  attempts: number;
   conqueredCount: number;
   alive: boolean;
 }
@@ -67,6 +70,7 @@ export interface MatchHudProps {
   mode: GameMode;
   hud: HudSnapshot;
   toast: HudToast | null;
+  respawnToasts?: { 1: HudToast | null; 2: HudToast | null };
   muted: boolean;
   mouseSteeringEnabled: boolean;
   showMouseSteerToggle: boolean;
@@ -166,6 +170,7 @@ export default function MatchHud({
   mode,
   hud,
   toast,
+  respawnToasts,
   muted,
   mouseSteeringEnabled,
   showMouseSteerToggle,
@@ -323,55 +328,94 @@ export default function MatchHud({
         >
           {/* Physical LEFT: Player 1 (WASD) */}
           <div ref={popoverAreaRef} className="pointer-events-auto relative">
-            <div
-              dir="rtl"
-              data-testid="hud-p1"
-              className="flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
-            >
-              <span
-                className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
-                style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
-              />
-              <div className="flex flex-col text-right leading-tight">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-black text-slate-900">
-                    {hud.p1.name}
-                  </span>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                    WASD
-                  </span>
-                </div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
-                  <span className="text-slate-900">{hud.p1.percent.toFixed(1)}%</span>
-                  <button
-                    type="button"
-                    data-testid="hud-centers-counter"
-                    onPointerDown={stopCanvasPointer}
-                    onClick={() => {
-                      if (hud.remainingPins.length > 0) {
-                        setPopoverOpen((v) => !v);
-                      }
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-black ${
-                      hasAllPins
-                        ? 'bg-[#00D64B]/20 text-[#009E36]'
-                        : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                    }`}
-                  >
-                    <span>
-                      {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
-                    </span>
-                    {hud.remainingPins.length > 0 ? (
-                      <span aria-hidden="true" className="text-[10px]">
-                        ▾
+            {(() => {
+              const p1Theme = resolvePlayerColor(hud.p1.colorId);
+              const p1Display = formatConquestDisplayPercent(hud.p1.totalProgress);
+              const p1Full = hud.p1.totalProgress >= VICTORY_PERCENT_EPSILON;
+              const p1BankedW = Math.max(0, Math.min(100, hud.p1.bankedPercent));
+              const p1LiveW = Math.max(0, Math.min(100 - p1BankedW, hud.p1.attemptPercent));
+              const p1AllPins = hud.totalPins === 0 || hud.p1.conqueredCount >= hud.totalPins;
+              return (
+                <div
+                  dir="rtl"
+                  data-testid="hud-p1"
+                  className="flex min-w-[205px] flex-col gap-1 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-sm border border-slate-900/20 shadow-inner"
+                        style={{ backgroundColor: p1Theme.fill }}
+                      />
+                      <span className="max-w-[96px] truncate text-sm font-black text-slate-900">
+                        {hud.p1.name}
                       </span>
-                    ) : (
-                      <span aria-hidden="true">✓</span>
-                    )}
-                  </button>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                        WASD
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="hud-centers-counter"
+                      onPointerDown={stopCanvasPointer}
+                      onClick={() => {
+                        if (hud.remainingPins.length > 0) {
+                          setPopoverOpen((v) => !v);
+                        }
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-black ${
+                        p1AllPins
+                          ? 'bg-[#00D64B]/20 text-[#009E36]'
+                          : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                      }`}
+                    >
+                      <span>
+                        {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
+                      </span>
+                      {hud.remainingPins.length > 0 ? (
+                        <span aria-hidden="true" className="text-[10px]">
+                          ▾
+                        </span>
+                      ) : (
+                        <span aria-hidden="true">✓</span>
+                      )}
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px] font-black">
+                      <span
+                        data-testid="hud-p1-banked-label"
+                        className={p1Full ? 'text-[#009E36]' : 'text-slate-800'}
+                      >
+                        رصيد الفتح: {p1Display}%{p1Full ? ' ✓' : ''}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {hud.p1.attempts > 0 ? `محاولات: ${hud.p1.attempts + 1}` : ''}
+                      </span>
+                    </div>
+                    <div
+                      data-testid="hud-p1-banked-bar"
+                      role="progressbar"
+                      aria-label={`رصيد فتح ${hud.p1.name}`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={p1Display}
+                      className="flex h-2 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100"
+                    >
+                      <div
+                        className="h-full bg-[#009E36] transition-[width] duration-150"
+                        style={{ width: `${p1BankedW}%` }}
+                      />
+                      <div
+                        className="h-full bg-[#4ADE80] transition-[width] duration-150"
+                        style={{ width: `${p1LiveW}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              );
+            })()}
             {renderRemainingCentersPopover('left-0')}
           </div>
 
@@ -432,30 +476,81 @@ export default function MatchHud({
           </div>
 
           {/* Physical RIGHT: Player 2 (Arrows) */}
-          <div
-            dir="rtl"
-            data-testid="hud-p2"
-            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
-          >
-            <span
-              className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
-              style={{ backgroundColor: resolvePlayerColor(hud.p2.colorId).fill }}
-            />
-            <div className="flex flex-col text-right leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-slate-900">{hud.p2.name}</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                  الأسهم
-                </span>
+          {(() => {
+            const p2 = hud.p2!;
+            const p2Theme = resolvePlayerColor(p2.colorId);
+            const p2Display = formatConquestDisplayPercent(p2.totalProgress);
+            const p2Full = p2.totalProgress >= VICTORY_PERCENT_EPSILON;
+            const p2BankedW = Math.max(0, Math.min(100, p2.bankedPercent));
+            const p2LiveW = Math.max(0, Math.min(100 - p2BankedW, p2.attemptPercent));
+            const p2AllPins = hud.totalPins === 0 || p2.conqueredCount >= hud.totalPins;
+            return (
+              <div
+                dir="rtl"
+                data-testid="hud-p2"
+                className="pointer-events-auto flex min-w-[205px] flex-col gap-1 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="h-3.5 w-3.5 shrink-0 rounded-sm border border-slate-900/20 shadow-inner"
+                      style={{ backgroundColor: p2Theme.fill }}
+                    />
+                    <span className="max-w-[96px] truncate text-sm font-black text-slate-900">
+                      {p2.name}
+                    </span>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      الأسهم
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-black ${
+                      p2AllPins
+                        ? 'bg-[#00D64B]/20 text-[#009E36]'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    <span>
+                      {pinTerm}: {p2.conqueredCount}/{hud.totalPins}
+                    </span>
+                    {p2AllPins && <span aria-hidden="true">✓</span>}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px] font-black">
+                    <span
+                      data-testid="hud-p2-banked-label"
+                      className={p2Full ? 'text-[#009E36]' : 'text-slate-800'}
+                    >
+                      رصيد الفتح: {p2Display}%{p2Full ? ' ✓' : ''}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      {p2.attempts > 0 ? `محاولات: ${p2.attempts + 1}` : ''}
+                    </span>
+                  </div>
+                  <div
+                    data-testid="hud-p2-banked-bar"
+                    role="progressbar"
+                    aria-label={`رصيد فتح ${p2.name}`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={p2Display}
+                    className="flex h-2 w-full overflow-hidden rounded-full border border-slate-200 bg-slate-100"
+                  >
+                    <div
+                      className="h-full bg-[#007BFF] transition-[width] duration-150"
+                      style={{ width: `${p2BankedW}%` }}
+                    />
+                    <div
+                      className="h-full bg-[#60A5FA] transition-[width] duration-150"
+                      style={{ width: `${p2LiveW}%` }}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
-                <span className="text-slate-900">{hud.p2.percent.toFixed(1)}%</span>
-                <span className="text-amber-700">
-                  {pinTerm}: {hud.p2.conqueredCount}/{hud.totalPins}
-                </span>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       ) : (
         /* 1P Header (RTL logical layout: start = right, end = left) */
@@ -658,6 +753,37 @@ export default function MatchHud({
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Per-Viewport Floating Respawn Toasts in 2P Split-Screen (absolute, non-blocking) */}
+      {mode === '2p' && respawnToasts && (respawnToasts[1] || respawnToasts[2]) && (
+        <div
+          dir="ltr"
+          className="pointer-events-none absolute inset-x-0 top-24 z-20 flex w-full"
+        >
+          <div className="flex w-1/2 justify-center px-3">
+            {respawnToasts[1] && (
+              <div
+                data-testid="hud-respawn-toast-p1"
+                dir="rtl"
+                className="rounded-2xl border-2 border-emerald-400 bg-white/95 px-3.5 py-1.5 text-xs font-black text-slate-900 shadow-lg"
+              >
+                {respawnToasts[1].text}
+              </div>
+            )}
+          </div>
+          <div className="flex w-1/2 justify-center px-3">
+            {respawnToasts[2] && (
+              <div
+                data-testid="hud-respawn-toast-p2"
+                dir="rtl"
+                className="rounded-2xl border-2 border-sky-400 bg-white/95 px-3.5 py-1.5 text-xs font-black text-slate-900 shadow-lg"
+              >
+                {respawnToasts[2].text}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -186,4 +186,35 @@ describe('profileStore', () => {
     expect(state.profiles.length).toBe(1);
     expect(state.profiles[0].name).toBe(DEFAULT_FIRST_PROFILE_NAME);
   });
+
+  it('queues pendingDeletes and resets lastSyncedAt when disabling onlineEnabled, and drains via markProfileSynced/removePendingDeletes', () => {
+    const storage = createMemoryStorage();
+    const profileStore = createProfileStore(storage);
+    const state = profileStore.load();
+    const id = state.activeProfileId;
+
+    // Enable online sync
+    const enabled = profileStore.updateProfile(id, { onlineEnabled: true });
+    expect(enabled?.onlineEnabled).toBe(true);
+    expect(enabled?.pendingSync).toBe(true);
+
+    // Mark synced
+    const synced = profileStore.markProfileSynced(id, '2026-05-01T12:00:00.000Z');
+    expect(synced?.pendingSync).toBe(false);
+    expect(synced?.lastSyncedAt).toBe('2026-05-01T12:00:00.000Z');
+
+    // Disable online sync -> must queue pendingDeletes & reset lastSyncedAt
+    const disabled = profileStore.updateProfile(id, { onlineEnabled: false });
+    expect(disabled?.onlineEnabled).toBe(false);
+    expect(disabled?.pendingSync).toBe(false);
+    expect(disabled?.lastSyncedAt).toBeNull();
+
+    const afterDisable = profileStore.getState();
+    expect(afterDisable.pendingDeletes.length).toBe(1);
+    expect(afterDisable.pendingDeletes[0].profileId).toBe(id);
+
+    // Drain queued delete
+    const drained = profileStore.removePendingDeletes([id]);
+    expect(drained.pendingDeletes).toEqual([]);
+  });
 });

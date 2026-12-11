@@ -89,6 +89,10 @@ export interface Entity {
   percent: number;
   /** Live attempt conquest percentage: ((ownedCells - startingBaseCells) / (totalPlayableCells - startingBaseCells)) * 100 */
   attemptPercent: number;
+  /** Match-scoped banked conquest percentage (0..100). Mirrors initialBankedPercent in 1P; independent per player in 2P. */
+  bankedPercent: number;
+  /** Match-scoped elimination/respawn attempt count in 2P (0 in 1P). */
+  attempts: number;
   eliminations: number;
   /** All conquered pin IDs for this arena (pre-conquered + newly conquered in this attempt) */
   conqueredPinIds: string[];
@@ -129,8 +133,15 @@ export interface EliminationEvent {
 export interface PlayerRespawnEvent {
   type: 'PLAYER_RESPAWN';
   entityId: number;
+  playerSlot?: PlayerSlot;
   x: number;
   y: number;
+  /** Pre-clear live attempt percentage banked on this elimination (0..100) */
+  bankedDelta?: number;
+  /** Player's updated match-scoped bankedPercent after banking (0..100) */
+  newBankedPercent?: number;
+  /** Player's updated match-scoped attempts/deaths count */
+  attempts?: number;
 }
 
 export interface PlayerRoundScore {
@@ -140,6 +151,9 @@ export interface PlayerRoundScore {
   alive: boolean;
   percent: number;
   ownedCells: number;
+  bankedPercent: number;
+  totalProgress: number;
+  attempts: number;
   eliminations: number;
   conqueredPinIds: string[];
 }
@@ -147,6 +161,7 @@ export interface PlayerRoundScore {
 export interface RoundOverEvent {
   type: 'ROUND_OVER';
   winnerSlot: PlayerSlot | null;
+  isDraw: boolean;
   scores: PlayerRoundScore[];
 }
 
@@ -199,6 +214,11 @@ export interface StampBaseFixture {
   radiusCells?: number;
 }
 
+export interface InitialPlayerStateOverride {
+  bankedPercent?: number;
+  conqueredPinIds?: readonly string[];
+}
+
 export interface EngineTestFixtures {
   /** Override initial spawn position/heading keyed by entityId (1 = P1, 2 = P2 or Bot1, etc.) */
   spawnOverrides?: Record<number, SpawnOverride>;
@@ -206,6 +226,8 @@ export interface EngineTestFixtures {
   stampBaseAt?: StampBaseFixture[];
   /** Override adaptive bot count for isolated deterministic tests */
   botCountOverride?: number;
+  /** Test-only initial per-slot match-scoped bankedPercent / conqueredPinIds (2P deterministic tests) */
+  initialPlayerStateOverrides?: Partial<Record<PlayerSlot, InitialPlayerStateOverride>>;
 }
 
 export interface EngineSnapshot {
@@ -214,6 +236,7 @@ export interface EngineSnapshot {
   elapsedSec: number;
   phaseDelayRemaining: number;
   winnerSlot: PlayerSlot | null;
+  isDraw: boolean;
   victoryStars: 1 | 2 | 3 | null;
   botRespawnsPaused: boolean;
   initialBankedPercent: number;

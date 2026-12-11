@@ -457,7 +457,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
                       <div className="text-[11px] font-bold text-slate-600">
                         {profile.onlineEnabled
-                          ? 'المزامنة الأونلاين مفعّلة (تُزامَن عند الاتصال في التحديث القادم)'
+                          ? profile.lastSyncedAt && !profile.pendingSync
+                            ? 'المزامنة الأونلاين مفعّلة ✓ (تمت المزامنة باللقب الآمن)'
+                            : 'المزامنة الأونلاين مفعّلة (تتم المزامنة تلقائياً عند الاتصال)'
                           : 'المزامنة الأونلاين متوقفة — اللعب محلي 100%'}
                       </div>
                       <button
@@ -500,8 +502,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             gateAction.type === 'delete'
               ? `سيتم حذف ملف "${gateAction.profile.name}" وتقدّمه من هذا الجهاز نهائياً.`
               : gateAction.nextOnline
-                ? `السماح لمشاركة اللقب الآمن "${gateAction.profile.publicNickname}" ونتائج النجوم في لوحة المتصدرين عند ربط الخادم لاحقاً (الاسم الحقيقي لا يغادر الجهاز أبداً).`
-                : `إيقاف مشاركة نتائج "${gateAction.profile.name}" أونلاين.`
+                ? `السماح بمشاركة اللقب الآمن "${gateAction.profile.publicNickname}" ونتائج النجوم في لوحة المتصدرين الأونلاين (الاسم الحقيقي لا يغادر الجهاز أبداً).`
+                : `إيقاف مشاركة نتائج "${gateAction.profile.name}" وحذف لقبه العام من لوحة المتصدرين الأونلاين.`
           }
           onCancel={() => setGateAction(null)}
           onApprove={() => {

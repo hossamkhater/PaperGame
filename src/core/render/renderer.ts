@@ -216,6 +216,13 @@ export class ArenaCanvasRenderer {
         const theme = resolvePlayerColor(entity?.colorId ?? 'blue');
         this.spawnConfetti(ev.x, ev.y, 16, '#FFFFFF', theme.fill);
         this.resetVisualTrail(ev.entityId);
+        const slot = ev.playerSlot ?? entity?.playerSlot;
+        if (slot === 1 || slot === 2) {
+          const cam = this.cameras[slot - 1];
+          cam.x = ev.x;
+          cam.y = ev.y;
+          cam.initialized = true;
+        }
       }
     }
   }
@@ -814,8 +821,8 @@ export class ArenaCanvasRenderer {
     ctx.arc(0, r * 0.25, r, 0, Math.PI * 2);
     ctx.fill();
 
-    if (isPreConquered) {
-      // Previously conquered pin from prior attempt: distinct gleaming gold ✓ badge
+    if (isPreConquered || (this.mode === '2p' && Boolean(conqueror))) {
+      // Previously conquered pin (1P) or conquered by this viewport's player (2P): gleaming gold ✓ badge
       ctx.fillStyle = ARENA_COLORS.crownGold;
       ctx.strokeStyle = ARENA_COLORS.crownStroke;
       ctx.lineWidth = Math.max(2.1, r * 0.28);
