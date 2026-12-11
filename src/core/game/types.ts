@@ -1,0 +1,211 @@
+import type { AdminUnitKind } from '../../content/packs/types';
+import type { ArenaMask } from '../map/arenaMask';
+import type { AvatarShapeId } from '../render/avatarShapes';
+
+export type GameMode = '1p' | '2p';
+export type Difficulty = 'easy' | 'medium' | 'hard';
+export type PlayerSlot = 1 | 2;
+
+export type MatchPhase =
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'ROUND_OVER_DELAY'
+  | 'ROUND_OVER'
+  | 'GAME_OVER'
+  | 'VICTORY';
+
+export type EliminationReason =
+  | 'wall'
+  | 'self_trail'
+  | 'rival_trail'
+  | 'head_on'
+  | 'zero_territory';
+
+export type BotAIStateName =
+  | 'EXPAND'
+  | 'RETURN_HOME'
+  | 'AVOID_WALL'
+  | 'OPPORTUNISTIC_CUT';
+
+export interface BotDifficultyTuning {
+  turnRateDeg: number;
+  reactionDelaySec: number;
+  minLoopCells: number;
+  maxLoopCells: number;
+  aggression: number;
+  cutScanRadiusCells: number;
+  curveRateRadPerSec: number;
+}
+
+export interface BotRuntimeState {
+  state: BotAIStateName;
+  decisionTimer: number;
+  desiredAngle: number;
+  loopBudgetCells: number;
+  loopTurnDir: 1 | -1;
+  expandTimer: number;
+  respawnTimer: number;
+  homeCellX: number;
+  homeCellY: number;
+}
+
+export type HumanInput =
+  | { targetAngle: number }
+  | { dx: number; dy: number }
+  | null;
+
+export interface HumanPlayerSetup {
+  slot: PlayerSlot;
+  name: string;
+  colorId: string;
+  shapeId?: AvatarShapeId;
+}
+
+export interface Entity {
+  id: number;
+  isHuman: boolean;
+  playerSlot: PlayerSlot | null;
+  name: string;
+  colorId: string;
+  shapeId: AvatarShapeId;
+  /** World pixel X coordinate */
+  x: number;
+  /** World pixel Y coordinate */
+  y: number;
+  /** Current heading in radians */
+  angle: number;
+  /** Desired heading in radians */
+  targetAngle: number;
+  /** Movement speed in world pixels per second */
+  speed: number;
+  alive: boolean;
+  inTerritory: boolean;
+  /** Ordered unique consecutive grid cell indices (y * width + x) */
+  trailCells: number[];
+  ownedCells: number;
+  percent: number;
+  eliminations: number;
+  conqueredPinIds: string[];
+  livesRemaining: number;
+  invulnerableTimer: number;
+  botState: BotRuntimeState | null;
+}
+
+export interface CaptureEvent {
+  type: 'CAPTURE';
+  entityId: number;
+  cellsGained: number;
+  percentGained: number;
+  x: number;
+  y: number;
+}
+
+export interface PinConqueredEvent {
+  type: 'PIN_CONQUERED';
+  entityId: number;
+  pinId: string;
+  nameAr: string;
+  kind: AdminUnitKind;
+  x: number;
+  y: number;
+}
+
+export interface EliminationEvent {
+  type: 'ELIMINATION';
+  victimId: number;
+  killerId: number | null;
+  reason: EliminationReason;
+  x: number;
+  y: number;
+}
+
+export interface PlayerRespawnEvent {
+  type: 'PLAYER_RESPAWN';
+  entityId: number;
+  livesRemaining: number;
+  x: number;
+  y: number;
+}
+
+export interface PlayerRoundScore {
+  slot: PlayerSlot;
+  entityId: number;
+  name: string;
+  alive: boolean;
+  percent: number;
+  ownedCells: number;
+  eliminations: number;
+  conqueredPinIds: string[];
+}
+
+export interface RoundOverEvent {
+  type: 'ROUND_OVER';
+  winnerSlot: PlayerSlot | null;
+  scores: PlayerRoundScore[];
+}
+
+export interface VictoryEvent {
+  type: 'VICTORY';
+  stars: 1 | 2 | 3;
+  percent: number;
+  conqueredPinIds: string[];
+}
+
+export type GameEvent =
+  | CaptureEvent
+  | PinConqueredEvent
+  | EliminationEvent
+  | PlayerRespawnEvent
+  | RoundOverEvent
+  | VictoryEvent;
+
+export interface VictoryThresholds {
+  governoratePercent?: number;
+  fullEgyptPercent?: number;
+}
+
+export interface GameConfig {
+  arenaMask: ArenaMask;
+  mode: GameMode;
+  difficulty: Difficulty;
+  humans: HumanPlayerSetup[];
+  seed?: number;
+  humanAutopilot?: boolean;
+  victoryThresholds?: VictoryThresholds;
+}
+
+export interface SpawnOverride {
+  gridX: number;
+  gridY: number;
+  angle?: number;
+}
+
+export interface StampBaseFixture {
+  entityId: number;
+  gridX: number;
+  gridY: number;
+  radiusCells?: number;
+}
+
+export interface EngineTestFixtures {
+  /** Override initial spawn position/heading keyed by entityId (1 = P1, 2 = P2 or Bot1, etc.) */
+  spawnOverrides?: Record<number, SpawnOverride>;
+  /** Extra territory stamps applied at engine creation before tick 0 */
+  stampBaseAt?: StampBaseFixture[];
+  /** Override adaptive bot count for isolated deterministic tests */
+  botCountOverride?: number;
+}
+
+export interface EngineSnapshot {
+  phase: MatchPhase;
+  tick: number;
+  elapsedSec: number;
+  phaseDelayRemaining: number;
+  winnerSlot: PlayerSlot | null;
+  victoryStars: 1 | 2 | 3 | null;
+  botRespawnsPaused: boolean;
+  entities: readonly Entity[];
+  grid: Uint8Array;
+  trailGrid: Uint8Array;
+  dirty: boolean;
+}

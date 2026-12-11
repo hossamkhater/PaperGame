@@ -1,0 +1,3216 @@
+{
+  "packId": "egypt",
+  "version": "1.0.0",
+  "metadata": {
+    "sourceName": "HDX COD-AB Egypt ADM2 (CAPMAS)",
+    "sourceUrl": "https://data.humdata.org/dataset/b90d81ba-7c7a-4283-9899-827480d80a79/resource/03367e47-700f-4a04-a9e7-9d789c036425/download/egy_admin_boundaries.geojson.zip",
+    "generatedAt": "2026-12-10T17:40:25.718Z",
+    "governorateCount": 27,
+    "totalCenters": 245,
+    "notes": [
+      "HDX COD-AB separated Hala'ib Triangle under adm0_pcode='XHT'; reunited with CAPMAS Halayeb (3199) strictly inside Red Sea (EG-27) per authoritative adm1.json (22°N border)."
+    ]
+  },
+  "governorates": [
+    {
+      "id": "EG-01",
+      "isoCode": "EG-ALX",
+      "nameAr": "الإسكندرية",
+      "regionId": "delta",
+      "capitalId": "eg-01-sidi-gaber",
+      "neighbors": [
+        "EG-02",
+        "EG-25"
+      ],
+      "centers": [
+        {
+          "id": "eg-01-montaza",
+          "nameAr": "المنتزه",
+          "kind": "district",
+          "lat": 31.27946,
+          "lng": 30.05441,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Al Montaza",
+            "Second Al Montaza"
+          ]
+        },
+        {
+          "id": "eg-01-sidi-gaber",
+          "nameAr": "سيدي جابر",
+          "kind": "district",
+          "lat": 31.21636,
+          "lng": 29.94687,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Sidi Gaber",
+            "Bab Shareq"
+          ]
+        },
+        {
+          "id": "eg-01-gomrok",
+          "nameAr": "الجمرك",
+          "kind": "district",
+          "lat": 31.12912,
+          "lng": 29.80347,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Mansheya",
+            "El Gomrok"
+          ]
+        },
+        {
+          "id": "eg-01-moharam-bik",
+          "nameAr": "محرم بك",
+          "kind": "district",
+          "lat": 31.1768,
+          "lng": 29.96579,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Moharem Bik",
+            "Karmouz"
+          ]
+        },
+        {
+          "id": "eg-01-dekheila",
+          "nameAr": "الدخيلة",
+          "kind": "district",
+          "lat": 31.12025,
+          "lng": 29.83446,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Mina El Basal",
+            "Al Dakhilah"
+          ]
+        },
+        {
+          "id": "eg-01-ameria",
+          "nameAr": "العامرية",
+          "kind": "district",
+          "lat": 30.77755,
+          "lng": 29.8454,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Al Ameria",
+            "Second Al Ameria"
+          ]
+        },
+        {
+          "id": "eg-01-borg-al-arab",
+          "nameAr": "برج العرب",
+          "kind": "markaz",
+          "lat": 30.59766,
+          "lng": 29.70379,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Borg Alarab"
+          ]
+        },
+        {
+          "id": "eg-01-new-borg-al-arab",
+          "nameAr": "برج العرب الجديدة",
+          "kind": "city",
+          "lat": 30.89121,
+          "lng": 29.62705,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Borg Alarab City"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-02",
+      "isoCode": "EG-BH",
+      "nameAr": "البحيرة",
+      "regionId": "delta",
+      "capitalId": "eg-02-damanhour",
+      "neighbors": [
+        "EG-01",
+        "EG-03",
+        "EG-04",
+        "EG-08",
+        "EG-15",
+        "EG-25"
+      ],
+      "centers": [
+        {
+          "id": "eg-02-damanhour",
+          "nameAr": "دمنهور",
+          "kind": "markaz",
+          "lat": 30.99655,
+          "lng": 30.41008,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm Damanhour",
+            "Damanhour"
+          ]
+        },
+        {
+          "id": "eg-02-kafr-el-dawar",
+          "nameAr": "كفر الدوار",
+          "kind": "markaz",
+          "lat": 31.09736,
+          "lng": 30.0384,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Kafr El Dawar",
+            "Kafr El Dawar"
+          ]
+        },
+        {
+          "id": "eg-02-rashid",
+          "nameAr": "رشيد",
+          "kind": "markaz",
+          "lat": 31.38756,
+          "lng": 30.3795,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Rashed"
+          ]
+        },
+        {
+          "id": "eg-02-idku",
+          "nameAr": "إدكو",
+          "kind": "markaz",
+          "lat": 31.29974,
+          "lng": 30.33749,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Idko"
+          ]
+        },
+        {
+          "id": "eg-02-abu-homus",
+          "nameAr": "أبو حمص",
+          "kind": "markaz",
+          "lat": 31.15455,
+          "lng": 30.31196,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Homus"
+          ]
+        },
+        {
+          "id": "eg-02-abu-al-matameer",
+          "nameAr": "أبو المطامير",
+          "kind": "markaz",
+          "lat": 30.8916,
+          "lng": 30.04829,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Al Matameer"
+          ]
+        },
+        {
+          "id": "eg-02-housh-issa",
+          "nameAr": "حوش عيسى",
+          "kind": "markaz",
+          "lat": 30.86994,
+          "lng": 30.31692,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Housh Issa"
+          ]
+        },
+        {
+          "id": "eg-02-mahmoudia",
+          "nameAr": "المحمودية",
+          "kind": "markaz",
+          "lat": 31.19807,
+          "lng": 30.46064,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Mahmoudia"
+          ]
+        },
+        {
+          "id": "eg-02-delengat",
+          "nameAr": "الدلنجات",
+          "kind": "markaz",
+          "lat": 30.78331,
+          "lng": 30.43914,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dilinjat"
+          ]
+        },
+        {
+          "id": "eg-02-itay-al-barud",
+          "nameAr": "إيتاي البارود",
+          "kind": "markaz",
+          "lat": 30.88226,
+          "lng": 30.65351,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Itay Al Barud"
+          ]
+        },
+        {
+          "id": "eg-02-kom-hamada",
+          "nameAr": "كوم حمادة",
+          "kind": "markaz",
+          "lat": 30.75137,
+          "lng": 30.70322,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kom Hamada"
+          ]
+        },
+        {
+          "id": "eg-02-badr",
+          "nameAr": "بدر",
+          "kind": "markaz",
+          "lat": 30.6254,
+          "lng": 30.66602,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Badr"
+          ]
+        },
+        {
+          "id": "eg-02-wadi-al-natroun",
+          "nameAr": "وادي النطرون",
+          "kind": "markaz",
+          "lat": 30.53106,
+          "lng": 30.28653,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Wadi Al Natroun"
+          ]
+        },
+        {
+          "id": "eg-02-new-nubariya",
+          "nameAr": "النوبارية الجديدة",
+          "kind": "city",
+          "lat": 30.67005,
+          "lng": 30.10139,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Gharb Al Nobareyah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-03",
+      "isoCode": "EG-KFS",
+      "nameAr": "كفر الشيخ",
+      "regionId": "delta",
+      "capitalId": "eg-03-kafr-el-sheikh",
+      "neighbors": [
+        "EG-02",
+        "EG-04",
+        "EG-05"
+      ],
+      "centers": [
+        {
+          "id": "eg-03-kafr-el-sheikh",
+          "nameAr": "كفر الشيخ",
+          "kind": "markaz",
+          "lat": 31.10462,
+          "lng": 31.01579,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Kafr El Sheikh",
+            "Kesm Second Kafr El Sheikh",
+            "Kafr El Sheikh"
+          ]
+        },
+        {
+          "id": "eg-03-desouk",
+          "nameAr": "دسوق",
+          "kind": "markaz",
+          "lat": 31.18581,
+          "lng": 30.71435,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Desouk",
+            "Desouk"
+          ]
+        },
+        {
+          "id": "eg-03-fuwah",
+          "nameAr": "فوه",
+          "kind": "markaz",
+          "lat": 31.22183,
+          "lng": 30.59638,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Fouh"
+          ]
+        },
+        {
+          "id": "eg-03-motobes",
+          "nameAr": "مطوبس",
+          "kind": "markaz",
+          "lat": 31.41026,
+          "lng": 30.47354,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Motobes"
+          ]
+        },
+        {
+          "id": "eg-03-burullus",
+          "nameAr": "البرلس",
+          "kind": "markaz",
+          "lat": 31.53861,
+          "lng": 31.21224,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Borlous"
+          ]
+        },
+        {
+          "id": "eg-03-hamoul",
+          "nameAr": "الحامول",
+          "kind": "markaz",
+          "lat": 31.40372,
+          "lng": 31.13843,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Hamoul"
+          ]
+        },
+        {
+          "id": "eg-03-bila",
+          "nameAr": "بيلا",
+          "kind": "markaz",
+          "lat": 31.19187,
+          "lng": 31.13283,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Bella",
+            "Bella"
+          ]
+        },
+        {
+          "id": "eg-03-riyad",
+          "nameAr": "الرياض",
+          "kind": "markaz",
+          "lat": 31.30195,
+          "lng": 30.97751,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Ryad"
+          ]
+        },
+        {
+          "id": "eg-03-sidi-salim",
+          "nameAr": "سيدي سالم",
+          "kind": "markaz",
+          "lat": 31.30085,
+          "lng": 30.83658,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sidi Salim"
+          ]
+        },
+        {
+          "id": "eg-03-qallin",
+          "nameAr": "قلين",
+          "kind": "markaz",
+          "lat": 31.06667,
+          "lng": 30.81636,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Qleen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-04",
+      "isoCode": "EG-GH",
+      "nameAr": "الغربية",
+      "regionId": "delta",
+      "capitalId": "eg-04-tanta",
+      "neighbors": [
+        "EG-02",
+        "EG-03",
+        "EG-05",
+        "EG-08"
+      ],
+      "centers": [
+        {
+          "id": "eg-04-tanta",
+          "nameAr": "طنطا",
+          "kind": "markaz",
+          "lat": 30.83881,
+          "lng": 30.94408,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Tanta",
+            "Kesm Second Tanta",
+            "Tanta"
+          ]
+        },
+        {
+          "id": "eg-04-mahalla-al-kubra",
+          "nameAr": "المحلة الكبرى",
+          "kind": "markaz",
+          "lat": 31.05755,
+          "lng": 31.13088,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm First Al Mahla Al Kobra",
+            "Kesm Second Al Mahla Al Kobra",
+            "Kesm Third Al Mahla Al Kobra",
+            "Al Mahla Al Kobra"
+          ]
+        },
+        {
+          "id": "eg-04-kafr-el-zayat",
+          "nameAr": "كفر الزيات",
+          "kind": "markaz",
+          "lat": 30.77785,
+          "lng": 30.83834,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kafr Al Zayat"
+          ]
+        },
+        {
+          "id": "eg-04-zefta",
+          "nameAr": "زفتى",
+          "kind": "markaz",
+          "lat": 30.66253,
+          "lng": 31.22489,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Zefta",
+            "Kesm Zefta"
+          ]
+        },
+        {
+          "id": "eg-04-samannoud",
+          "nameAr": "سمنود",
+          "kind": "markaz",
+          "lat": 30.99522,
+          "lng": 31.25512,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Samnoud"
+          ]
+        },
+        {
+          "id": "eg-04-santa",
+          "nameAr": "السنطة",
+          "kind": "markaz",
+          "lat": 30.80494,
+          "lng": 31.10644,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Santa"
+          ]
+        },
+        {
+          "id": "eg-04-basyoun",
+          "nameAr": "بسيون",
+          "kind": "markaz",
+          "lat": 30.94873,
+          "lng": 30.8289,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Basion"
+          ]
+        },
+        {
+          "id": "eg-04-qutur",
+          "nameAr": "قطور",
+          "kind": "markaz",
+          "lat": 30.96849,
+          "lng": 30.97156,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ktour"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-05",
+      "isoCode": "EG-DK",
+      "nameAr": "الدقهلية",
+      "regionId": "delta",
+      "capitalId": "eg-05-mansoura",
+      "neighbors": [
+        "EG-03",
+        "EG-04",
+        "EG-06",
+        "EG-07",
+        "EG-09",
+        "EG-16"
+      ],
+      "centers": [
+        {
+          "id": "eg-05-mansoura",
+          "nameAr": "المنصورة",
+          "kind": "markaz",
+          "lat": 31.01643,
+          "lng": 31.4555,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Mansoura",
+            "Kesm Second Mansoura",
+            "Mansoura"
+          ]
+        },
+        {
+          "id": "eg-05-talkha",
+          "nameAr": "طلخا",
+          "kind": "markaz",
+          "lat": 31.11282,
+          "lng": 31.38337,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Talkha"
+          ]
+        },
+        {
+          "id": "eg-05-mit-ghamr",
+          "nameAr": "ميت غمر",
+          "kind": "markaz",
+          "lat": 30.67623,
+          "lng": 31.33174,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Meet Ghamr",
+            "Meet Ghamr"
+          ]
+        },
+        {
+          "id": "eg-05-sinbillawin",
+          "nameAr": "السنبلاوين",
+          "kind": "markaz",
+          "lat": 30.88345,
+          "lng": 31.45521,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Senbellawein"
+          ]
+        },
+        {
+          "id": "eg-05-aga",
+          "nameAr": "أجا",
+          "kind": "markaz",
+          "lat": 30.91723,
+          "lng": 31.31906,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Aga"
+          ]
+        },
+        {
+          "id": "eg-05-belqas",
+          "nameAr": "بلقاس",
+          "kind": "markaz",
+          "lat": 31.40057,
+          "lng": 31.38091,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Belkas"
+          ]
+        },
+        {
+          "id": "eg-05-gamasa",
+          "nameAr": "جمصة",
+          "kind": "city",
+          "lat": 31.44609,
+          "lng": 31.50068,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Gamash"
+          ]
+        },
+        {
+          "id": "eg-05-shirbin",
+          "nameAr": "شربين",
+          "kind": "markaz",
+          "lat": 31.25196,
+          "lng": 31.54988,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Shrbeen"
+          ]
+        },
+        {
+          "id": "eg-05-dekernes",
+          "nameAr": "دكرنس",
+          "kind": "markaz",
+          "lat": 31.11019,
+          "lng": 31.55713,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dekrness"
+          ]
+        },
+        {
+          "id": "eg-05-minyat-el-nasr",
+          "nameAr": "منية النصر",
+          "kind": "markaz",
+          "lat": 31.13102,
+          "lng": 31.78898,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Menyet El Nasr"
+          ]
+        },
+        {
+          "id": "eg-05-manzala",
+          "nameAr": "المنزلة",
+          "kind": "markaz",
+          "lat": 31.13662,
+          "lng": 31.9241,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Manzalah"
+          ]
+        },
+        {
+          "id": "eg-05-matariya",
+          "nameAr": "المطرية",
+          "kind": "markaz",
+          "lat": 31.15492,
+          "lng": 32.00852,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Matrya"
+          ]
+        },
+        {
+          "id": "eg-05-gamaliya",
+          "nameAr": "الجمالية",
+          "kind": "markaz",
+          "lat": 31.25768,
+          "lng": 31.84085,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Gamaleya"
+          ]
+        },
+        {
+          "id": "eg-05-tami-al-amdid",
+          "nameAr": "تمي الأمديد",
+          "kind": "markaz",
+          "lat": 30.94246,
+          "lng": 31.58866,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Tami Al Amdid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-06",
+      "isoCode": "EG-DT",
+      "nameAr": "دمياط",
+      "regionId": "delta",
+      "capitalId": "eg-06-damietta",
+      "neighbors": [
+        "EG-05"
+      ],
+      "centers": [
+        {
+          "id": "eg-06-damietta",
+          "nameAr": "دمياط",
+          "kind": "markaz",
+          "lat": 31.37918,
+          "lng": 31.80741,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "First Damietta",
+            "Second Damietta",
+            "Damietta"
+          ]
+        },
+        {
+          "id": "eg-06-faraskour",
+          "nameAr": "فارسكور",
+          "kind": "markaz",
+          "lat": 31.29307,
+          "lng": 31.74592,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Faraskour"
+          ]
+        },
+        {
+          "id": "eg-06-zarqa",
+          "nameAr": "الزرقا",
+          "kind": "markaz",
+          "lat": 31.22735,
+          "lng": 31.70469,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Zorka"
+          ]
+        },
+        {
+          "id": "eg-06-kafr-saad",
+          "nameAr": "كفر سعد",
+          "kind": "markaz",
+          "lat": 31.34568,
+          "lng": 31.65097,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kafr Saad"
+          ]
+        },
+        {
+          "id": "eg-06-kafr-el-batikh",
+          "nameAr": "كفر البطيخ",
+          "kind": "markaz",
+          "lat": 31.42413,
+          "lng": 31.61202,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kafr El Batikh"
+          ]
+        },
+        {
+          "id": "eg-06-new-damietta",
+          "nameAr": "دمياط الجديدة",
+          "kind": "city",
+          "lat": 31.44143,
+          "lng": 31.67276,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Damietta City"
+          ]
+        },
+        {
+          "id": "eg-06-ras-el-bar",
+          "nameAr": "رأس البر",
+          "kind": "city",
+          "lat": 31.49492,
+          "lng": 31.81725,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ras El Bar"
+          ]
+        },
+        {
+          "id": "eg-06-al-saru",
+          "nameAr": "السرو",
+          "kind": "city",
+          "lat": 31.23358,
+          "lng": 31.66713,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Alsuruw"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-07",
+      "isoCode": "EG-SHR",
+      "nameAr": "الشرقية",
+      "regionId": "delta",
+      "capitalId": "eg-07-zagazig",
+      "neighbors": [
+        "EG-05",
+        "EG-09",
+        "EG-10",
+        "EG-14",
+        "EG-16"
+      ],
+      "centers": [
+        {
+          "id": "eg-07-zagazig",
+          "nameAr": "الزقازيق",
+          "kind": "markaz",
+          "lat": 30.53161,
+          "lng": 31.53324,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "First Zakzeeq",
+            "Second Zakzeeq",
+            "Al Zakazeek"
+          ]
+        },
+        {
+          "id": "eg-07-10th-of-ramadan",
+          "nameAr": "العاشر من رمضان",
+          "kind": "city",
+          "lat": 30.37833,
+          "lng": 31.7245,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First 10Th Ramdan",
+            "Second 10Th Ramdan"
+          ]
+        },
+        {
+          "id": "eg-07-bilbeis",
+          "nameAr": "بلبيس",
+          "kind": "markaz",
+          "lat": 30.42642,
+          "lng": 31.55454,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Belbes"
+          ]
+        },
+        {
+          "id": "eg-07-minya-al-qamh",
+          "nameAr": "منيا القمح",
+          "kind": "markaz",
+          "lat": 30.48736,
+          "lng": 31.34888,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Menia Al Kamah"
+          ]
+        },
+        {
+          "id": "eg-07-mashtoul-al-souk",
+          "nameAr": "مشتول السوق",
+          "kind": "markaz",
+          "lat": 30.38906,
+          "lng": 31.37294,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Mashtoul Al Souk"
+          ]
+        },
+        {
+          "id": "eg-07-abu-hammad",
+          "nameAr": "أبو حماد",
+          "kind": "markaz",
+          "lat": 30.52813,
+          "lng": 31.6574,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Hamad"
+          ]
+        },
+        {
+          "id": "eg-07-hihya",
+          "nameAr": "ههيا",
+          "kind": "markaz",
+          "lat": 30.65577,
+          "lng": 31.60486,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Hihia"
+          ]
+        },
+        {
+          "id": "eg-07-diyarb-negm",
+          "nameAr": "ديرب نجم",
+          "kind": "markaz",
+          "lat": 30.75035,
+          "lng": 31.4404,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Derb Negm"
+          ]
+        },
+        {
+          "id": "eg-07-abu-kabir",
+          "nameAr": "أبو كبير",
+          "kind": "markaz",
+          "lat": 30.70937,
+          "lng": 31.68222,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Kbeer"
+          ]
+        },
+        {
+          "id": "eg-07-faqous",
+          "nameAr": "فاقوس",
+          "kind": "markaz",
+          "lat": 30.74919,
+          "lng": 31.85774,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Faqous",
+            "Faqous"
+          ]
+        },
+        {
+          "id": "eg-07-husseiniya",
+          "nameAr": "الحسينية",
+          "kind": "markaz",
+          "lat": 30.83505,
+          "lng": 31.92439,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Housinia"
+          ]
+        },
+        {
+          "id": "eg-07-kafr-saqr",
+          "nameAr": "كفر صقر",
+          "kind": "markaz",
+          "lat": 30.84332,
+          "lng": 31.66697,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kafr Saqr"
+          ]
+        },
+        {
+          "id": "eg-07-awlad-saqr",
+          "nameAr": "أولاد صقر",
+          "kind": "markaz",
+          "lat": 30.94286,
+          "lng": 31.74649,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Awlad Sakr"
+          ]
+        },
+        {
+          "id": "eg-07-new-salhiya",
+          "nameAr": "الصالحية الجديدة",
+          "kind": "city",
+          "lat": 30.65283,
+          "lng": 31.96442,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm New Salhia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-08",
+      "isoCode": "EG-MNF",
+      "nameAr": "المنوفية",
+      "regionId": "delta",
+      "capitalId": "eg-08-shibin-el-kom",
+      "neighbors": [
+        "EG-02",
+        "EG-04",
+        "EG-15",
+        "EG-16"
+      ],
+      "centers": [
+        {
+          "id": "eg-08-shibin-el-kom",
+          "nameAr": "شبين الكوم",
+          "kind": "markaz",
+          "lat": 30.61136,
+          "lng": 30.98978,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm Shbeen Al Koum",
+            "Shbeen Al Koum"
+          ]
+        },
+        {
+          "id": "eg-08-menouf",
+          "nameAr": "منوف",
+          "kind": "markaz",
+          "lat": 30.42927,
+          "lng": 30.88047,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Menouf",
+            "Menouf"
+          ]
+        },
+        {
+          "id": "eg-08-ashmoun",
+          "nameAr": "أشمون",
+          "kind": "markaz",
+          "lat": 30.27656,
+          "lng": 31.02615,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ashmoun"
+          ]
+        },
+        {
+          "id": "eg-08-bagour",
+          "nameAr": "الباجور",
+          "kind": "markaz",
+          "lat": 30.42305,
+          "lng": 31.0441,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Bagour"
+          ]
+        },
+        {
+          "id": "eg-08-quesna",
+          "nameAr": "قويسنا",
+          "kind": "markaz",
+          "lat": 30.53573,
+          "lng": 31.12346,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Quesina"
+          ]
+        },
+        {
+          "id": "eg-08-birket-el-saba",
+          "nameAr": "بركة السبع",
+          "kind": "markaz",
+          "lat": 30.65588,
+          "lng": 31.05445,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Berket Al Sabea"
+          ]
+        },
+        {
+          "id": "eg-08-tala",
+          "nameAr": "تلا",
+          "kind": "markaz",
+          "lat": 30.68601,
+          "lng": 30.93553,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Talla"
+          ]
+        },
+        {
+          "id": "eg-08-shohada",
+          "nameAr": "الشهداء",
+          "kind": "markaz",
+          "lat": 30.58458,
+          "lng": 30.88218,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Shohdaa"
+          ]
+        },
+        {
+          "id": "eg-08-sers-el-lyan",
+          "nameAr": "سرس الليان",
+          "kind": "city",
+          "lat": 30.44013,
+          "lng": 30.97157,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sares Allian"
+          ]
+        },
+        {
+          "id": "eg-08-sadat-city",
+          "nameAr": "السادات",
+          "kind": "city",
+          "lat": 30.36147,
+          "lng": 30.68122,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Sadaat"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-09",
+      "isoCode": "EG-PTS",
+      "nameAr": "بورسعيد",
+      "regionId": "canal_sinai",
+      "capitalId": "eg-09-al-sharq",
+      "neighbors": [
+        "EG-05",
+        "EG-07",
+        "EG-10",
+        "EG-12"
+      ],
+      "centers": [
+        {
+          "id": "eg-09-al-sharq",
+          "nameAr": "الشرق",
+          "kind": "district",
+          "lat": 31.26635,
+          "lng": 32.3086,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Al Sharq",
+            "El Arab"
+          ]
+        },
+        {
+          "id": "eg-09-al-zohour",
+          "nameAr": "الزهور",
+          "kind": "district",
+          "lat": 31.26442,
+          "lng": 32.26612,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Manakh",
+            "Al Zohour"
+          ]
+        },
+        {
+          "id": "eg-09-al-manasra",
+          "nameAr": "المناصرة",
+          "kind": "district",
+          "lat": 31.27358,
+          "lng": 32.22796,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Mansera"
+          ]
+        },
+        {
+          "id": "eg-09-al-ganoub",
+          "nameAr": "الجنوب",
+          "kind": "district",
+          "lat": 31.1627,
+          "lng": 32.19873,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Al Ganoub",
+            "Second Al Ganoub"
+          ]
+        },
+        {
+          "id": "eg-09-port-fuad",
+          "nameAr": "بورفؤاد",
+          "kind": "city",
+          "lat": 31.2013,
+          "lng": 32.32117,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Port Fuad",
+            "Second Port Fuad"
+          ]
+        },
+        {
+          "id": "eg-09-sharq-al-tafreea",
+          "nameAr": "شرق التفريعة",
+          "kind": "district",
+          "lat": 31.07641,
+          "lng": 32.41178,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Shareq Al Tafreaa"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-10",
+      "isoCode": "EG-IS",
+      "nameAr": "الإسماعيلية",
+      "regionId": "canal_sinai",
+      "capitalId": "eg-10-ismailia",
+      "neighbors": [
+        "EG-07",
+        "EG-09",
+        "EG-11",
+        "EG-12",
+        "EG-14"
+      ],
+      "centers": [
+        {
+          "id": "eg-10-ismailia",
+          "nameAr": "الإسماعيلية",
+          "kind": "markaz",
+          "lat": 30.6558,
+          "lng": 32.20406,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "First Ismailia",
+            "Second Ismailia",
+            "Third Ismailia",
+            "Ismailia"
+          ]
+        },
+        {
+          "id": "eg-10-qantara-west",
+          "nameAr": "القنطرة غرب",
+          "kind": "markaz",
+          "lat": 30.81379,
+          "lng": 32.22023,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Qantara Gharb"
+          ]
+        },
+        {
+          "id": "eg-10-qantara-east",
+          "nameAr": "القنطرة شرق",
+          "kind": "markaz",
+          "lat": 30.42752,
+          "lng": 32.52047,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Qantara Sharq"
+          ]
+        },
+        {
+          "id": "eg-10-fayed",
+          "nameAr": "فايد",
+          "kind": "markaz",
+          "lat": 30.44695,
+          "lng": 32.30594,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Fayed"
+          ]
+        },
+        {
+          "id": "eg-10-abu-suweir",
+          "nameAr": "أبو صوير",
+          "kind": "markaz",
+          "lat": 30.49595,
+          "lng": 32.15427,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Sweir"
+          ]
+        },
+        {
+          "id": "eg-10-tall-al-kabir",
+          "nameAr": "التل الكبير",
+          "kind": "markaz",
+          "lat": 30.41146,
+          "lng": 31.86269,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Tal Al Kbeer"
+          ]
+        },
+        {
+          "id": "eg-10-new-qassasin",
+          "nameAr": "القصاصين الجديدة",
+          "kind": "markaz",
+          "lat": 30.50829,
+          "lng": 31.97536,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New El Kasasin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-11",
+      "isoCode": "EG-SUZ",
+      "nameAr": "السويس",
+      "regionId": "canal_sinai",
+      "capitalId": "eg-11-suez",
+      "neighbors": [
+        "EG-10",
+        "EG-12",
+        "EG-13",
+        "EG-14",
+        "EG-15",
+        "EG-18",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-11-suez",
+          "nameAr": "السويس",
+          "kind": "district",
+          "lat": 29.9585,
+          "lng": 32.57302,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Suez"
+          ]
+        },
+        {
+          "id": "eg-11-arbaeen",
+          "nameAr": "الأربعين",
+          "kind": "district",
+          "lat": 29.97518,
+          "lng": 32.5346,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Arbeen"
+          ]
+        },
+        {
+          "id": "eg-11-ataqa",
+          "nameAr": "عتاقة",
+          "kind": "district",
+          "lat": 30.09304,
+          "lng": 32.26781,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ataka"
+          ]
+        },
+        {
+          "id": "eg-11-faisal",
+          "nameAr": "فيصل",
+          "kind": "district",
+          "lat": 30.07285,
+          "lng": 32.49186,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Faisel"
+          ]
+        },
+        {
+          "id": "eg-11-ganayen",
+          "nameAr": "الجناين",
+          "kind": "district",
+          "lat": 30.05253,
+          "lng": 32.69336,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Gnayen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-12",
+      "isoCode": "EG-SIN",
+      "nameAr": "شمال سيناء",
+      "regionId": "canal_sinai",
+      "capitalId": "eg-12-arish",
+      "neighbors": [
+        "EG-09",
+        "EG-10",
+        "EG-11",
+        "EG-13"
+      ],
+      "centers": [
+        {
+          "id": "eg-12-arish",
+          "nameAr": "العريش",
+          "kind": "city",
+          "lat": 31.07094,
+          "lng": 33.89285,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "First Arish",
+            "Second Arish",
+            "Third Arish",
+            "Fourth Arish"
+          ]
+        },
+        {
+          "id": "eg-12-bir-al-abd",
+          "nameAr": "بئر العبد",
+          "kind": "markaz",
+          "lat": 30.91955,
+          "lng": 33.1656,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Bir Al Abd"
+          ]
+        },
+        {
+          "id": "eg-12-romana",
+          "nameAr": "رمانة",
+          "kind": "markaz",
+          "lat": 30.80894,
+          "lng": 32.81561,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Remanah"
+          ]
+        },
+        {
+          "id": "eg-12-hasna",
+          "nameAr": "الحسنة",
+          "kind": "markaz",
+          "lat": 30.55308,
+          "lng": 33.4404,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Hasna"
+          ]
+        },
+        {
+          "id": "eg-12-nekhel",
+          "nameAr": "نخل",
+          "kind": "markaz",
+          "lat": 29.95637,
+          "lng": 34.39808,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Nekhel"
+          ]
+        },
+        {
+          "id": "eg-12-qusayma",
+          "nameAr": "القسيمة",
+          "kind": "markaz",
+          "lat": 30.57918,
+          "lng": 34.27141,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Qusaymah"
+          ]
+        },
+        {
+          "id": "eg-12-sheikh-zuweid",
+          "nameAr": "الشيخ زويد",
+          "kind": "markaz",
+          "lat": 31.0688,
+          "lng": 34.07957,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sheikh Zuweid"
+          ]
+        },
+        {
+          "id": "eg-12-rafah",
+          "nameAr": "رفح",
+          "kind": "markaz",
+          "lat": 31.03859,
+          "lng": 34.26031,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Rafah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-13",
+      "isoCode": "EG-JS",
+      "nameAr": "جنوب سيناء",
+      "regionId": "canal_sinai",
+      "capitalId": "eg-13-el-tor",
+      "neighbors": [
+        "EG-11",
+        "EG-12"
+      ],
+      "centers": [
+        {
+          "id": "eg-13-el-tor",
+          "nameAr": "الطور",
+          "kind": "city",
+          "lat": 28.14482,
+          "lng": 33.93644,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "El Tor"
+          ]
+        },
+        {
+          "id": "eg-13-sharm-el-sheikh",
+          "nameAr": "شرم الشيخ",
+          "kind": "city",
+          "lat": 28.11574,
+          "lng": 34.29994,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Sharm El Sheikh",
+            "Second Sharm El Sheikh"
+          ]
+        },
+        {
+          "id": "eg-13-dahab",
+          "nameAr": "دهب",
+          "kind": "city",
+          "lat": 28.55349,
+          "lng": 34.40925,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dahab"
+          ]
+        },
+        {
+          "id": "eg-13-nuweiba",
+          "nameAr": "نويبع",
+          "kind": "city",
+          "lat": 28.99898,
+          "lng": 34.66275,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Nuweibaa"
+          ]
+        },
+        {
+          "id": "eg-13-taba",
+          "nameAr": "طابا",
+          "kind": "city",
+          "lat": 29.37244,
+          "lng": 34.32877,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Taba"
+          ]
+        },
+        {
+          "id": "eg-13-saint-catherine",
+          "nameAr": "سانت كاترين",
+          "kind": "city",
+          "lat": 28.76561,
+          "lng": 34.05759,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Saint Catherine"
+          ]
+        },
+        {
+          "id": "eg-13-ras-sedr",
+          "nameAr": "رأس سدر",
+          "kind": "city",
+          "lat": 29.65776,
+          "lng": 32.98479,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ras Sedr"
+          ]
+        },
+        {
+          "id": "eg-13-abu-rudeis",
+          "nameAr": "أبو رديس",
+          "kind": "city",
+          "lat": 28.57637,
+          "lng": 33.5046,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Rudeis"
+          ]
+        },
+        {
+          "id": "eg-13-abu-zenima",
+          "nameAr": "أبو زنيمة",
+          "kind": "city",
+          "lat": 29.11301,
+          "lng": 33.46872,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Zenima"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-14",
+      "isoCode": "EG-C",
+      "nameAr": "القاهرة",
+      "regionId": "greater_cairo",
+      "capitalId": "eg-14-abdeen",
+      "neighbors": [
+        "EG-07",
+        "EG-10",
+        "EG-11",
+        "EG-15",
+        "EG-16"
+      ],
+      "centers": [
+        {
+          "id": "eg-14-abdeen",
+          "nameAr": "عابدين",
+          "kind": "district",
+          "lat": 30.04434,
+          "lng": 31.24314,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Abdeen",
+            "Qasr El Nil",
+            "Al Azbakia"
+          ]
+        },
+        {
+          "id": "eg-14-shubra",
+          "nameAr": "شبرا",
+          "kind": "district",
+          "lat": 30.0918,
+          "lng": 31.24466,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Shubra",
+            "Rod El Farag",
+            "Al Sahel"
+          ]
+        },
+        {
+          "id": "eg-14-heliopolis",
+          "nameAr": "مصر الجديدة",
+          "kind": "district",
+          "lat": 30.11315,
+          "lng": 31.41652,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Nozha",
+            "Masr Al Jadidah"
+          ]
+        },
+        {
+          "id": "eg-14-nasr-city",
+          "nameAr": "مدينة نصر",
+          "kind": "district",
+          "lat": 30.04355,
+          "lng": 31.3684,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Nasr City",
+            "Second Nasr City"
+          ]
+        },
+        {
+          "id": "eg-14-al-salam",
+          "nameAr": "السلام",
+          "kind": "district",
+          "lat": 30.15643,
+          "lng": 31.40356,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Al Salam",
+            "Second Al Salam"
+          ]
+        },
+        {
+          "id": "eg-14-maadi",
+          "nameAr": "المعادي",
+          "kind": "district",
+          "lat": 29.97688,
+          "lng": 31.29103,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Maadi",
+            "Al Bsateen"
+          ]
+        },
+        {
+          "id": "eg-14-helwan",
+          "nameAr": "حلوان",
+          "kind": "district",
+          "lat": 29.843,
+          "lng": 31.32489,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Tebin",
+            "Helwan",
+            "Al Maasarah"
+          ]
+        },
+        {
+          "id": "eg-14-new-cairo",
+          "nameAr": "القاهرة الجديدة",
+          "kind": "city",
+          "lat": 30.0807,
+          "lng": 31.64499,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First New Cairo",
+            "Second New Cairo",
+            "Third New Cairo"
+          ]
+        },
+        {
+          "id": "eg-14-shorouk",
+          "nameAr": "الشروق",
+          "kind": "city",
+          "lat": 30.12816,
+          "lng": 31.5328,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Shrouk"
+          ]
+        },
+        {
+          "id": "eg-14-badr",
+          "nameAr": "بدر",
+          "kind": "city",
+          "lat": 30.15348,
+          "lng": 31.70288,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Badr"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-15",
+      "isoCode": "EG-GZ",
+      "nameAr": "الجيزة",
+      "regionId": "greater_cairo",
+      "capitalId": "eg-15-giza",
+      "neighbors": [
+        "EG-02",
+        "EG-08",
+        "EG-11",
+        "EG-14",
+        "EG-16",
+        "EG-17",
+        "EG-18",
+        "EG-19",
+        "EG-25",
+        "EG-26"
+      ],
+      "centers": [
+        {
+          "id": "eg-15-giza",
+          "nameAr": "الجيزة",
+          "kind": "district",
+          "lat": 29.97886,
+          "lng": 31.21838,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Al Agouzah",
+            "Dokki",
+            "Giza"
+          ]
+        },
+        {
+          "id": "eg-15-imbaba",
+          "nameAr": "إمبابة",
+          "kind": "district",
+          "lat": 30.1137,
+          "lng": 31.21213,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Imbaba",
+            "Al Waraq"
+          ]
+        },
+        {
+          "id": "eg-15-al-ahram",
+          "nameAr": "الهرم",
+          "kind": "district",
+          "lat": 29.97215,
+          "lng": 31.12538,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Ahram"
+          ]
+        },
+        {
+          "id": "eg-15-6th-of-october",
+          "nameAr": "السادس من أكتوبر",
+          "kind": "city",
+          "lat": 29.89744,
+          "lng": 31.00643,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First 6Th October",
+            "Second 6Th October",
+            "Third 6Th October"
+          ]
+        },
+        {
+          "id": "eg-15-manshiyat-al-qanatir",
+          "nameAr": "منشأة القناطر",
+          "kind": "markaz",
+          "lat": 30.22285,
+          "lng": 30.78763,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Manshiyyat Al Qanatir"
+          ]
+        },
+        {
+          "id": "eg-15-badrasheen",
+          "nameAr": "البدرشين",
+          "kind": "markaz",
+          "lat": 29.84231,
+          "lng": 31.25663,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Badrasheen"
+          ]
+        },
+        {
+          "id": "eg-15-ayat",
+          "nameAr": "العياط",
+          "kind": "markaz",
+          "lat": 29.66625,
+          "lng": 31.23358,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Ayat"
+          ]
+        },
+        {
+          "id": "eg-15-saff",
+          "nameAr": "الصف",
+          "kind": "markaz",
+          "lat": 29.59565,
+          "lng": 31.33937,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Saf"
+          ]
+        },
+        {
+          "id": "eg-15-atfih",
+          "nameAr": "أطفيح",
+          "kind": "markaz",
+          "lat": 29.41786,
+          "lng": 31.27694,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Atfeh"
+          ]
+        },
+        {
+          "id": "eg-15-bahariya-oasis",
+          "nameAr": "الواحات البحرية",
+          "kind": "markaz",
+          "lat": 28.37317,
+          "lng": 29.07103,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Wahaat"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-16",
+      "isoCode": "EG-KB",
+      "nameAr": "القليوبية",
+      "regionId": "greater_cairo",
+      "capitalId": "eg-16-banha",
+      "neighbors": [
+        "EG-05",
+        "EG-07",
+        "EG-08",
+        "EG-14",
+        "EG-15"
+      ],
+      "centers": [
+        {
+          "id": "eg-16-banha",
+          "nameAr": "بنها",
+          "kind": "markaz",
+          "lat": 30.43393,
+          "lng": 31.22631,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Banha",
+            "Kesm Second Banha",
+            "Banha"
+          ]
+        },
+        {
+          "id": "eg-16-toukh",
+          "nameAr": "طوخ",
+          "kind": "markaz",
+          "lat": 30.33536,
+          "lng": 31.16001,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Tokh"
+          ]
+        },
+        {
+          "id": "eg-16-qalyub",
+          "nameAr": "قليوب",
+          "kind": "markaz",
+          "lat": 30.23261,
+          "lng": 31.21619,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Qaluoib",
+            "Qaluoib"
+          ]
+        },
+        {
+          "id": "eg-16-shubra-el-kheima",
+          "nameAr": "شبرا الخيمة",
+          "kind": "city",
+          "lat": 30.14488,
+          "lng": 31.28144,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "First Shubra Al Khaymah",
+            "Second Shubra Al Khaymah"
+          ]
+        },
+        {
+          "id": "eg-16-qanatir-khayriya",
+          "nameAr": "القناطر الخيرية",
+          "kind": "markaz",
+          "lat": 30.25448,
+          "lng": 31.14445,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Qanatir Al Khayriyyah"
+          ]
+        },
+        {
+          "id": "eg-16-shibin-el-qanatir",
+          "nameAr": "شبين القناطر",
+          "kind": "markaz",
+          "lat": 30.29166,
+          "lng": 31.30443,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Shbeen Al Kanater"
+          ]
+        },
+        {
+          "id": "eg-16-khanka",
+          "nameAr": "الخانكة",
+          "kind": "markaz",
+          "lat": 30.26288,
+          "lng": 31.36918,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Al Khanka",
+            "Al Khanka"
+          ]
+        },
+        {
+          "id": "eg-16-kafr-shukr",
+          "nameAr": "كفر شكر",
+          "kind": "markaz",
+          "lat": 30.52179,
+          "lng": 31.26219,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kafr Shokr"
+          ]
+        },
+        {
+          "id": "eg-16-qaha",
+          "nameAr": "قها",
+          "kind": "city",
+          "lat": 30.28124,
+          "lng": 31.2059,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Qaha"
+          ]
+        },
+        {
+          "id": "eg-16-obour",
+          "nameAr": "العبور",
+          "kind": "city",
+          "lat": 30.22515,
+          "lng": 31.50083,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Obour"
+          ]
+        },
+        {
+          "id": "eg-16-khusus",
+          "nameAr": "الخصوص",
+          "kind": "city",
+          "lat": 30.15898,
+          "lng": 31.31406,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Khsous"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-17",
+      "isoCode": "EG-FYM",
+      "nameAr": "الفيوم",
+      "regionId": "greater_cairo",
+      "capitalId": "eg-17-faiyum",
+      "neighbors": [
+        "EG-15",
+        "EG-18"
+      ],
+      "centers": [
+        {
+          "id": "eg-17-faiyum",
+          "nameAr": "الفيوم",
+          "kind": "markaz",
+          "lat": 29.32982,
+          "lng": 30.95673,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Fayoum",
+            "Fayoum",
+            "Kesm Second Fayoum"
+          ]
+        },
+        {
+          "id": "eg-17-tamiya",
+          "nameAr": "طامية",
+          "kind": "markaz",
+          "lat": 29.49573,
+          "lng": 30.99092,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Tamiyyah"
+          ]
+        },
+        {
+          "id": "eg-17-sinnuris",
+          "nameAr": "سنورس",
+          "kind": "markaz",
+          "lat": 29.42969,
+          "lng": 30.83644,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sanours"
+          ]
+        },
+        {
+          "id": "eg-17-ibshaway",
+          "nameAr": "إبشواي",
+          "kind": "markaz",
+          "lat": 29.37682,
+          "lng": 30.69065,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ibshaway"
+          ]
+        },
+        {
+          "id": "eg-17-itsa",
+          "nameAr": "إطسا",
+          "kind": "markaz",
+          "lat": 29.18782,
+          "lng": 30.74273,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Atsa"
+          ]
+        },
+        {
+          "id": "eg-17-youssef-el-seddik",
+          "nameAr": "يوسف الصديق",
+          "kind": "markaz",
+          "lat": 29.37346,
+          "lng": 30.44437,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Yousef Al Sedik"
+          ]
+        },
+        {
+          "id": "eg-17-new-faiyum",
+          "nameAr": "الفيوم الجديدة",
+          "kind": "city",
+          "lat": 29.2201,
+          "lng": 30.89128,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Fayoum City"
+          ]
+        },
+        {
+          "id": "eg-17-shawashna",
+          "nameAr": "الشواشنة",
+          "kind": "markaz",
+          "lat": 29.37894,
+          "lng": 30.59269,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Shawashnah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-18",
+      "isoCode": "EG-BNS",
+      "nameAr": "بني سويف",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-18-beni-suef",
+      "neighbors": [
+        "EG-11",
+        "EG-15",
+        "EG-17",
+        "EG-19",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-18-beni-suef",
+          "nameAr": "بني سويف",
+          "kind": "markaz",
+          "lat": 28.96673,
+          "lng": 31.10392,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm Beni Suef",
+            "Beni Suef"
+          ]
+        },
+        {
+          "id": "eg-18-new-beni-suef",
+          "nameAr": "بني سويف الجديدة",
+          "kind": "city",
+          "lat": 29.03966,
+          "lng": 31.15454,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Beni Suef City"
+          ]
+        },
+        {
+          "id": "eg-18-wasta",
+          "nameAr": "الواسطى",
+          "kind": "markaz",
+          "lat": 29.3047,
+          "lng": 31.13838,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Wasta"
+          ]
+        },
+        {
+          "id": "eg-18-nasser",
+          "nameAr": "ناصر",
+          "kind": "markaz",
+          "lat": 29.17759,
+          "lng": 31.12663,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Naser"
+          ]
+        },
+        {
+          "id": "eg-18-ehnasia",
+          "nameAr": "إهناسيا",
+          "kind": "markaz",
+          "lat": 29.09038,
+          "lng": 30.91723,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ahnasia"
+          ]
+        },
+        {
+          "id": "eg-18-biba",
+          "nameAr": "ببا",
+          "kind": "markaz",
+          "lat": 28.94846,
+          "lng": 30.97021,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Beba"
+          ]
+        },
+        {
+          "id": "eg-18-sumusta",
+          "nameAr": "سمسطا",
+          "kind": "markaz",
+          "lat": 28.94706,
+          "lng": 30.85564,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Samsta"
+          ]
+        },
+        {
+          "id": "eg-18-fashn",
+          "nameAr": "الفشن",
+          "kind": "markaz",
+          "lat": 28.80236,
+          "lng": 30.8607,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Fashen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-19",
+      "isoCode": "EG-MN",
+      "nameAr": "المنيا",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-19-minya",
+      "neighbors": [
+        "EG-15",
+        "EG-18",
+        "EG-20",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-19-minya",
+          "nameAr": "المنيا",
+          "kind": "markaz",
+          "lat": 28.12792,
+          "lng": 30.67632,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Menia",
+            "Kesm Second Menia",
+            "Kesm Third Menia",
+            "Menia"
+          ]
+        },
+        {
+          "id": "eg-19-new-minya",
+          "nameAr": "المنيا الجديدة",
+          "kind": "city",
+          "lat": 28.11514,
+          "lng": 30.83268,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Menia City"
+          ]
+        },
+        {
+          "id": "eg-19-abu-qirqas",
+          "nameAr": "أبو قرقاص",
+          "kind": "markaz",
+          "lat": 27.93495,
+          "lng": 30.803,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Korkas"
+          ]
+        },
+        {
+          "id": "eg-19-mallawi",
+          "nameAr": "ملوي",
+          "kind": "markaz",
+          "lat": 27.77998,
+          "lng": 30.78277,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Malwai",
+            "Malwai"
+          ]
+        },
+        {
+          "id": "eg-19-deir-mawas",
+          "nameAr": "دير مواس",
+          "kind": "markaz",
+          "lat": 27.64435,
+          "lng": 30.84792,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Daer Mwas"
+          ]
+        },
+        {
+          "id": "eg-19-samalut",
+          "nameAr": "سمالوط",
+          "kind": "markaz",
+          "lat": 28.28574,
+          "lng": 30.63865,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "East Samalut",
+            "West Samalut"
+          ]
+        },
+        {
+          "id": "eg-19-matay",
+          "nameAr": "مطاي",
+          "kind": "markaz",
+          "lat": 28.42159,
+          "lng": 30.7823,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Mattay"
+          ]
+        },
+        {
+          "id": "eg-19-beni-mazar",
+          "nameAr": "بني مزار",
+          "kind": "markaz",
+          "lat": 28.51773,
+          "lng": 30.71103,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Bani Mazar"
+          ]
+        },
+        {
+          "id": "eg-19-maghagha",
+          "nameAr": "مغاغة",
+          "kind": "markaz",
+          "lat": 28.64414,
+          "lng": 30.86265,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Maghaghah"
+          ]
+        },
+        {
+          "id": "eg-19-idwa",
+          "nameAr": "العدوة",
+          "kind": "markaz",
+          "lat": 28.71304,
+          "lng": 30.72662,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Edwah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-20",
+      "isoCode": "EG-AST",
+      "nameAr": "أسيوط",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-20-asyut",
+      "neighbors": [
+        "EG-19",
+        "EG-21",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-20-asyut",
+          "nameAr": "أسيوط",
+          "kind": "markaz",
+          "lat": 27.11886,
+          "lng": 31.20874,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Assiut",
+            "Kesm Second Assiut",
+            "Assiut"
+          ]
+        },
+        {
+          "id": "eg-20-new-asyut",
+          "nameAr": "أسيوط الجديدة",
+          "kind": "city",
+          "lat": 27.2767,
+          "lng": 31.27845,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Assiut City"
+          ]
+        },
+        {
+          "id": "eg-20-abu-tig",
+          "nameAr": "أبو تيج",
+          "kind": "markaz",
+          "lat": 26.9941,
+          "lng": 31.28113,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Abu Teag",
+            "Abu Teag"
+          ]
+        },
+        {
+          "id": "eg-20-ghanayem",
+          "nameAr": "الغنايم",
+          "kind": "markaz",
+          "lat": 26.91025,
+          "lng": 31.31537,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Ghaneam"
+          ]
+        },
+        {
+          "id": "eg-20-sidfa",
+          "nameAr": "صدفا",
+          "kind": "markaz",
+          "lat": 26.96159,
+          "lng": 31.35999,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sadfa"
+          ]
+        },
+        {
+          "id": "eg-20-manfalut",
+          "nameAr": "منفلوط",
+          "kind": "markaz",
+          "lat": 27.27055,
+          "lng": 30.9565,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Manflout"
+          ]
+        },
+        {
+          "id": "eg-20-qusiya",
+          "nameAr": "القوصية",
+          "kind": "markaz",
+          "lat": 27.39806,
+          "lng": 30.78934,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Qusiyyah"
+          ]
+        },
+        {
+          "id": "eg-20-dayrut",
+          "nameAr": "ديروط",
+          "kind": "markaz",
+          "lat": 27.53648,
+          "lng": 30.78668,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dairout"
+          ]
+        },
+        {
+          "id": "eg-20-abnoub",
+          "nameAr": "أبنوب",
+          "kind": "markaz",
+          "lat": 27.28993,
+          "lng": 31.15834,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abnoub"
+          ]
+        },
+        {
+          "id": "eg-20-al-fath",
+          "nameAr": "الفتح",
+          "kind": "markaz",
+          "lat": 27.21473,
+          "lng": 31.23332,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Fatah"
+          ]
+        },
+        {
+          "id": "eg-20-sahel-selim",
+          "nameAr": "ساحل سليم",
+          "kind": "markaz",
+          "lat": 27.0779,
+          "lng": 31.34754,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sahel Selim"
+          ]
+        },
+        {
+          "id": "eg-20-badari",
+          "nameAr": "البداري",
+          "kind": "markaz",
+          "lat": 26.99076,
+          "lng": 31.41446,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Badary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-21",
+      "isoCode": "EG-SHG",
+      "nameAr": "سوهاج",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-21-sohag",
+      "neighbors": [
+        "EG-20",
+        "EG-22",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-21-sohag",
+          "nameAr": "سوهاج",
+          "kind": "markaz",
+          "lat": 26.57966,
+          "lng": 31.6342,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Fisrt Sohag",
+            "Second Sohag",
+            "Sohag"
+          ]
+        },
+        {
+          "id": "eg-21-maragha",
+          "nameAr": "المراغة",
+          "kind": "markaz",
+          "lat": 26.67629,
+          "lng": 31.5916,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Maraghah"
+          ]
+        },
+        {
+          "id": "eg-21-juhayna",
+          "nameAr": "جهينة",
+          "kind": "markaz",
+          "lat": 26.70961,
+          "lng": 31.48261,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Juhaynah"
+          ]
+        },
+        {
+          "id": "eg-21-tahta",
+          "nameAr": "طهطا",
+          "kind": "markaz",
+          "lat": 26.77908,
+          "lng": 31.40765,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kesm Tahta",
+            "Tahtat"
+          ]
+        },
+        {
+          "id": "eg-21-tama",
+          "nameAr": "طما",
+          "kind": "markaz",
+          "lat": 26.87098,
+          "lng": 31.43833,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Tama"
+          ]
+        },
+        {
+          "id": "eg-21-manshah",
+          "nameAr": "المنشاة",
+          "kind": "markaz",
+          "lat": 26.42898,
+          "lng": 31.74691,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Minshah"
+          ]
+        },
+        {
+          "id": "eg-21-osayrat",
+          "nameAr": "العسيرات",
+          "kind": "markaz",
+          "lat": 26.37053,
+          "lng": 31.80248,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Osyrat"
+          ]
+        },
+        {
+          "id": "eg-21-girga",
+          "nameAr": "جرجا",
+          "kind": "markaz",
+          "lat": 26.34461,
+          "lng": 31.88667,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Gerga City",
+            "Gerga"
+          ]
+        },
+        {
+          "id": "eg-21-balyana",
+          "nameAr": "البلينا",
+          "kind": "markaz",
+          "lat": 26.22235,
+          "lng": 31.95263,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Blina"
+          ]
+        },
+        {
+          "id": "eg-21-dar-el-salam",
+          "nameAr": "دار السلام",
+          "kind": "markaz",
+          "lat": 26.27299,
+          "lng": 32.06777,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dar Alsalam"
+          ]
+        },
+        {
+          "id": "eg-21-akhmim",
+          "nameAr": "أخميم",
+          "kind": "markaz",
+          "lat": 26.58845,
+          "lng": 31.73938,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Akhmeem"
+          ]
+        },
+        {
+          "id": "eg-21-saqulta",
+          "nameAr": "ساقلتة",
+          "kind": "markaz",
+          "lat": 26.66704,
+          "lng": 31.66753,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Saqultah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-22",
+      "isoCode": "EG-KN",
+      "nameAr": "قنا",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-22-qena",
+      "neighbors": [
+        "EG-21",
+        "EG-23",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-22-qena",
+          "nameAr": "قنا",
+          "kind": "markaz",
+          "lat": 26.17892,
+          "lng": 32.71144,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm Qena",
+            "Qena"
+          ]
+        },
+        {
+          "id": "eg-22-new-qena",
+          "nameAr": "قنا الجديدة",
+          "kind": "city",
+          "lat": 26.20663,
+          "lng": 32.78998,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Qena City"
+          ]
+        },
+        {
+          "id": "eg-22-dishna",
+          "nameAr": "دشنا",
+          "kind": "markaz",
+          "lat": 26.13261,
+          "lng": 32.39754,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Deshna"
+          ]
+        },
+        {
+          "id": "eg-22-waqf",
+          "nameAr": "الوقف",
+          "kind": "markaz",
+          "lat": 26.08943,
+          "lng": 32.44683,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Alwakef"
+          ]
+        },
+        {
+          "id": "eg-22-nag-hammadi",
+          "nameAr": "نجع حمادي",
+          "kind": "markaz",
+          "lat": 26.0377,
+          "lng": 32.26051,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Nagea Hmady"
+          ]
+        },
+        {
+          "id": "eg-22-farshout",
+          "nameAr": "فرشوط",
+          "kind": "markaz",
+          "lat": 26.0518,
+          "lng": 32.15349,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Farashout"
+          ]
+        },
+        {
+          "id": "eg-22-abu-tesht",
+          "nameAr": "أبو تشت",
+          "kind": "markaz",
+          "lat": 26.11255,
+          "lng": 32.05434,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Tesht"
+          ]
+        },
+        {
+          "id": "eg-22-qift",
+          "nameAr": "قفط",
+          "kind": "markaz",
+          "lat": 26.00371,
+          "lng": 32.84172,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Qeft"
+          ]
+        },
+        {
+          "id": "eg-22-qus",
+          "nameAr": "قوص",
+          "kind": "markaz",
+          "lat": 25.86475,
+          "lng": 32.82826,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Quos"
+          ]
+        },
+        {
+          "id": "eg-22-naqada",
+          "nameAr": "نقادة",
+          "kind": "markaz",
+          "lat": 25.83163,
+          "lng": 32.72231,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Naqadah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-23",
+      "isoCode": "EG-LX",
+      "nameAr": "الأقصر",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-23-luxor",
+      "neighbors": [
+        "EG-22",
+        "EG-24",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-23-luxor",
+          "nameAr": "الأقصر",
+          "kind": "city",
+          "lat": 25.63049,
+          "lng": 32.64091,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm Luxor",
+            "Luxor"
+          ]
+        },
+        {
+          "id": "eg-23-tiba",
+          "nameAr": "طيبة",
+          "kind": "city",
+          "lat": 25.74875,
+          "lng": 32.70238,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Tiba"
+          ]
+        },
+        {
+          "id": "eg-23-qurna",
+          "nameAr": "القرنة",
+          "kind": "markaz",
+          "lat": 25.68046,
+          "lng": 32.58054,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Al Qarnah"
+          ]
+        },
+        {
+          "id": "eg-23-armant",
+          "nameAr": "أرمنت",
+          "kind": "markaz",
+          "lat": 25.63949,
+          "lng": 32.47727,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Armant"
+          ]
+        },
+        {
+          "id": "eg-23-esna",
+          "nameAr": "إسنا",
+          "kind": "markaz",
+          "lat": 25.37359,
+          "lng": 32.51368,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Isna"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-24",
+      "isoCode": "EG-ASN",
+      "nameAr": "أسوان",
+      "regionId": "upper_egypt",
+      "capitalId": "eg-24-aswan",
+      "neighbors": [
+        "EG-23",
+        "EG-26",
+        "EG-27"
+      ],
+      "centers": [
+        {
+          "id": "eg-24-aswan",
+          "nameAr": "أسوان",
+          "kind": "markaz",
+          "lat": 23.42778,
+          "lng": 32.95372,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kesm First Aswan",
+            "Kesm Second Aswan",
+            "Aswan"
+          ]
+        },
+        {
+          "id": "eg-24-new-aswan",
+          "nameAr": "أسوان الجديدة",
+          "kind": "city",
+          "lat": 24.18781,
+          "lng": 32.85094,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Aswan City"
+          ]
+        },
+        {
+          "id": "eg-24-edfu",
+          "nameAr": "إدفو",
+          "kind": "markaz",
+          "lat": 25.00512,
+          "lng": 32.80038,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Idfo"
+          ]
+        },
+        {
+          "id": "eg-24-kom-ombo",
+          "nameAr": "كوم أمبو",
+          "kind": "markaz",
+          "lat": 24.77171,
+          "lng": 33.04362,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Kom Aumbo"
+          ]
+        },
+        {
+          "id": "eg-24-nasr-al-nuba",
+          "nameAr": "نصر النوبة",
+          "kind": "markaz",
+          "lat": 24.58196,
+          "lng": 33.30499,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Nasr Al Nobah"
+          ]
+        },
+        {
+          "id": "eg-24-daraw",
+          "nameAr": "دراو",
+          "kind": "markaz",
+          "lat": 24.41746,
+          "lng": 32.80296,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Draw"
+          ]
+        },
+        {
+          "id": "eg-24-abu-simbel",
+          "nameAr": "أبو سمبل",
+          "kind": "city",
+          "lat": 22.16175,
+          "lng": 31.73786,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Abu Simbel"
+          ]
+        },
+        {
+          "id": "eg-24-new-toshka",
+          "nameAr": "توشكى الجديدة",
+          "kind": "city",
+          "lat": 22.82662,
+          "lng": 31.49792,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "New Toshka City"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-25",
+      "isoCode": "EG-MT",
+      "nameAr": "مطروح",
+      "regionId": "frontier",
+      "capitalId": "eg-25-marsa-matrouh",
+      "neighbors": [
+        "EG-01",
+        "EG-02",
+        "EG-15",
+        "EG-26"
+      ],
+      "centers": [
+        {
+          "id": "eg-25-marsa-matrouh",
+          "nameAr": "مرسى مطروح",
+          "kind": "city",
+          "lat": 31.30961,
+          "lng": 26.94142,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Marsa Matrouh"
+          ]
+        },
+        {
+          "id": "eg-25-negeila",
+          "nameAr": "النجيلة",
+          "kind": "city",
+          "lat": 31.34832,
+          "lng": 26.63575,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Negeila"
+          ]
+        },
+        {
+          "id": "eg-25-sidi-barrani",
+          "nameAr": "سيدي براني",
+          "kind": "city",
+          "lat": 31.35769,
+          "lng": 26.24357,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Sidi Barrani"
+          ]
+        },
+        {
+          "id": "eg-25-salloum",
+          "nameAr": "السلوم",
+          "kind": "city",
+          "lat": 31.39574,
+          "lng": 25.42809,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Salloum"
+          ]
+        },
+        {
+          "id": "eg-25-dabaa",
+          "nameAr": "الضبعة",
+          "kind": "city",
+          "lat": 29.78541,
+          "lng": 27.80156,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Dabaa"
+          ]
+        },
+        {
+          "id": "eg-25-el-alamein",
+          "nameAr": "العلمين",
+          "kind": "city",
+          "lat": 30.89698,
+          "lng": 28.77847,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Alamein",
+            "Marina El Alamein"
+          ]
+        },
+        {
+          "id": "eg-25-hammam",
+          "nameAr": "الحمام",
+          "kind": "city",
+          "lat": 30.77192,
+          "lng": 29.3694,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "El Hamam"
+          ]
+        },
+        {
+          "id": "eg-25-siwa",
+          "nameAr": "سيوة",
+          "kind": "markaz",
+          "lat": 29.26067,
+          "lng": 25.99631,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Siwa"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-26",
+      "isoCode": "EG-WAD",
+      "nameAr": "الوادي الجديد",
+      "regionId": "frontier",
+      "capitalId": "eg-26-kharga",
+      "neighbors": [
+        "EG-15",
+        "EG-19",
+        "EG-20",
+        "EG-21",
+        "EG-22",
+        "EG-23",
+        "EG-24",
+        "EG-25"
+      ],
+      "centers": [
+        {
+          "id": "eg-26-kharga",
+          "nameAr": "الخارجة",
+          "kind": "markaz",
+          "lat": 25.18413,
+          "lng": 30.52975,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "Kharga"
+          ]
+        },
+        {
+          "id": "eg-26-baris",
+          "nameAr": "باريس",
+          "kind": "markaz",
+          "lat": 24.54094,
+          "lng": 30.63106,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Baris"
+          ]
+        },
+        {
+          "id": "eg-26-balat",
+          "nameAr": "بلاط",
+          "kind": "markaz",
+          "lat": 25.50089,
+          "lng": 29.3068,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Balat"
+          ]
+        },
+        {
+          "id": "eg-26-farafra",
+          "nameAr": "الفرافرة",
+          "kind": "markaz",
+          "lat": 27.06201,
+          "lng": 27.94489,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Farafra"
+          ]
+        },
+        {
+          "id": "eg-26-dakhla",
+          "nameAr": "الداخلة",
+          "kind": "markaz",
+          "lat": 25.63647,
+          "lng": 28.88674,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Dakhla"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EG-27",
+      "isoCode": "EG-BA",
+      "nameAr": "البحر الأحمر",
+      "regionId": "frontier",
+      "capitalId": "eg-27-hurghada",
+      "neighbors": [
+        "EG-11",
+        "EG-18",
+        "EG-19",
+        "EG-20",
+        "EG-21",
+        "EG-22",
+        "EG-23",
+        "EG-24"
+      ],
+      "centers": [
+        {
+          "id": "eg-27-hurghada",
+          "nameAr": "الغردقة",
+          "kind": "city",
+          "lat": 27.18715,
+          "lng": 33.78408,
+          "isCapital": true,
+          "sourceAdm2Names": [
+            "First Hurghada",
+            "Second Hurghada"
+          ]
+        },
+        {
+          "id": "eg-27-ras-ghareb",
+          "nameAr": "رأس غارب",
+          "kind": "city",
+          "lat": 28.65505,
+          "lng": 32.38015,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Ras Ghareb"
+          ]
+        },
+        {
+          "id": "eg-27-safaga",
+          "nameAr": "سفاجا",
+          "kind": "city",
+          "lat": 26.65827,
+          "lng": 33.63833,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Safaga"
+          ]
+        },
+        {
+          "id": "eg-27-quseir",
+          "nameAr": "القصير",
+          "kind": "city",
+          "lat": 26.19996,
+          "lng": 34.02569,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Quseer"
+          ]
+        },
+        {
+          "id": "eg-27-marsa-alam",
+          "nameAr": "مرسى علم",
+          "kind": "city",
+          "lat": 25.36294,
+          "lng": 34.39646,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Marsa Alam"
+          ]
+        },
+        {
+          "id": "eg-27-shalateen",
+          "nameAr": "الشلاتين",
+          "kind": "city",
+          "lat": 23.1729,
+          "lng": 35.16429,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Shalateen"
+          ]
+        },
+        {
+          "id": "eg-27-halayeb",
+          "nameAr": "حلايب",
+          "kind": "city",
+          "lat": 22.45763,
+          "lng": 35.5156,
+          "isCapital": false,
+          "sourceAdm2Names": [
+            "Halayeb",
+            "Hala'ib Triangle"
+          ]
+        }
+      ]
+    }
+  ]
+}

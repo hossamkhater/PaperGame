@@ -1,0 +1,432 @@
+import type { Difficulty, GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
+import { resolvePlayerColor } from '../core/render/palette';
+
+export interface HudLeaderboardRow {
+  id: number;
+  name: string;
+  colorId: string;
+  percent: number;
+  isHuman: boolean;
+  playerSlot: PlayerSlot | null;
+  alive: boolean;
+}
+
+export interface HudPlayerSummary {
+  slot: PlayerSlot;
+  id: number;
+  name: string;
+  colorId: string;
+  percent: number;
+  conqueredCount: number;
+  livesRemaining: number;
+  maxLives: number;
+  alive: boolean;
+}
+
+export interface HudToast {
+  id: number;
+  text: string;
+}
+
+export interface HudSnapshot {
+  phase: MatchPhase;
+  arenaNameAr: string;
+  isFullEgypt: boolean;
+  totalPins: number;
+  leaderboard: HudLeaderboardRow[];
+  p1: HudPlayerSummary;
+  p2: HudPlayerSummary | null;
+}
+
+export interface Session2PTally {
+  p1Wins: number;
+  p2Wins: number;
+}
+
+export interface MatchHudProps {
+  mode: GameMode;
+  difficulty: Difficulty;
+  hud: HudSnapshot;
+  toast: HudToast | null;
+  muted: boolean;
+  mouseSteeringEnabled: boolean;
+  showMouseSteerToggle: boolean;
+  session2PTally?: Session2PTally;
+  onTogglePause: () => void;
+  onToggleMute: () => void;
+  onToggleMouseSteering: () => void;
+  onExit: () => void;
+}
+
+function PauseIcon({ paused }: { paused: boolean }) {
+  if (paused) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5 fill-[#0F172A]"
+        aria-hidden="true"
+      >
+        <path d="M8 5.14v14l11-7-11-7z" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5 fill-[#0F172A]"
+      aria-hidden="true"
+    >
+      <rect x="6" y="5" width="4" height="14" rx="1.2" />
+      <rect x="14" y="5" width="4" height="14" rx="1.2" />
+    </svg>
+  );
+}
+
+function SoundIcon({ muted }: { muted: boolean }) {
+  if (muted) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        className="h-5 w-5"
+        fill="none"
+        stroke="#FF2A3C"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M11 5L6 9H2v6h4l5 4V5z" fill="#FF2A3C" />
+        <line x1="22" y1="9" x2="16" y2="15" />
+        <line x1="16" y1="9" x2="22" y2="15" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="#0F172A"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M11 5L6 9H2v6h4l5 4V5z" fill="#0F172A" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+  );
+}
+
+function MouseIcon({ enabled }: { enabled: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke={enabled ? '#0F172A' : '#94A3B8'}
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="6" y="3" width="12" height="18" rx="6" />
+      <line x1="12" y1="7" x2="12" y2="11" />
+      {!enabled && <line x1="4" y1="4" x2="20" y2="20" stroke="#FF2A3C" strokeWidth="2.4" />}
+    </svg>
+  );
+}
+
+export default function MatchHud({
+  mode,
+  difficulty,
+  hud,
+  toast,
+  muted,
+  mouseSteeringEnabled,
+  showMouseSteerToggle,
+  session2PTally,
+  onTogglePause,
+  onToggleMute,
+  onToggleMouseSteering,
+  onExit,
+}: MatchHudProps) {
+  const isPaused = hud.phase === 'PAUSED';
+  const showEasyHearts = mode === '1p' && difficulty === 'easy';
+  const pinTerm = hud.isFullEgypt ? 'العواصم' : 'المراكز';
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-3">
+      {/* Top Bar */}
+      {mode === '2p' && hud.p2 ? (
+        /* 2P Split-Screen Header: dir="ltr" guarantees physical LEFT = P1 (WASD) & physical RIGHT = P2 (Arrows) */
+        <div
+          dir="ltr"
+          className="flex w-full items-start justify-between gap-2"
+          data-testid="hud-2p-topbar"
+        >
+          {/* Physical LEFT: Player 1 (WASD) */}
+          <div
+            dir="rtl"
+            data-testid="hud-p1"
+            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
+          >
+            <span
+              className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
+              style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
+            />
+            <div className="flex flex-col text-right leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-black text-slate-900">{hud.p1.name}</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                  WASD
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
+                <span className="text-slate-900">{hud.p1.percent.toFixed(1)}%</span>
+                <span className="text-amber-700">
+                  {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Center Controls + 2P Session Tally */}
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={onTogglePause}
+              aria-label={isPaused ? 'استئناف اللعب' : 'إيقاف مؤقت'}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-slate-100 text-[#0F172A] transition hover:bg-slate-200 active:scale-95"
+            >
+              <PauseIcon paused={isPaused} />
+            </button>
+
+            <div
+              dir="ltr"
+              className="flex flex-col items-center px-2 text-center leading-tight"
+            >
+              <span className="text-[10px] font-bold text-slate-500">
+                {hud.arenaNameAr}
+              </span>
+              <span className="text-sm font-black text-slate-900">
+                {session2PTally ? `${session2PTally.p1Wins} — ${session2PTally.p2Wins}` : '0 — 0'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="hud-mute-btn"
+              onClick={onToggleMute}
+              aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
+              className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition active:scale-95 ${
+                muted
+                  ? 'bg-rose-50 hover:bg-rose-100'
+                  : 'bg-slate-100 hover:bg-slate-200'
+              }`}
+            >
+              <SoundIcon muted={muted} />
+            </button>
+          </div>
+
+          {/* Physical RIGHT: Player 2 (Arrows) */}
+          <div
+            dir="rtl"
+            data-testid="hud-p2"
+            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
+          >
+            <span
+              className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
+              style={{ backgroundColor: resolvePlayerColor(hud.p2.colorId).fill }}
+            />
+            <div className="flex flex-col text-right leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-black text-slate-900">{hud.p2.name}</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                  الأسهم
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
+                <span className="text-slate-900">{hud.p2.percent.toFixed(1)}%</span>
+                <span className="text-amber-700">
+                  {pinTerm}: {hud.p2.conqueredCount}/{hud.totalPins}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* 1P Header (RTL logical layout: start = right, end = left) */
+        <div
+          dir="rtl"
+          className="flex w-full items-start justify-between gap-2"
+          data-testid="hud-1p-topbar"
+        >
+          {/* Start side: Arena stats, Centers/Capitals counter, Easy Mode Hearts */}
+          <div className="pointer-events-auto flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm">
+              <span
+                className="h-3.5 w-3.5 shrink-0 rounded-md border border-slate-900/20"
+                style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
+              />
+              <span className="text-sm font-black text-slate-900">
+                {hud.arenaNameAr}
+              </span>
+              <span className="rounded-lg bg-sky-100 px-2 py-0.5 text-xs font-black text-sky-900">
+                {hud.p1.percent.toFixed(1)}%
+              </span>
+              <span
+                data-testid="hud-centers-counter"
+                className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900"
+              >
+                {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
+              </span>
+            </div>
+
+            {showEasyHearts && (
+              <div
+                data-testid="hud-hearts"
+                aria-label={`الأرواح المتبقية ${hud.p1.livesRemaining} من ${hud.p1.maxLives}`}
+                className="inline-flex w-fit items-center gap-1 rounded-xl border-2 border-rose-200 bg-white/95 px-2.5 py-1 text-base shadow-sm"
+              >
+                {Array.from({ length: hud.p1.maxLives }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={
+                      idx < hud.p1.livesRemaining ? 'opacity-100' : 'opacity-25 grayscale'
+                    }
+                  >
+                    ❤️
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* End side: Controls + Compact Top-4 Leaderboard */}
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+            <div className="flex items-center gap-1.5">
+              {showMouseSteerToggle && (
+                <button
+                  type="button"
+                  data-testid="hud-mouse-steer-btn"
+                  onClick={onToggleMouseSteering}
+                  title={mouseSteeringEnabled ? 'التحكم بالماوس مفعّل' : 'التحكم بالماوس متوقف'}
+                  aria-label={
+                    mouseSteeringEnabled
+                      ? 'إيقاف التحكم بالماوس'
+                      : 'تفعيل التحكم بالماوس'
+                  }
+                  className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 shadow-md transition active:scale-95 ${
+                    mouseSteeringEnabled
+                      ? 'border-slate-900/15 bg-white/95 hover:bg-slate-100'
+                      : 'border-rose-200 bg-rose-50/95 hover:bg-rose-100'
+                  }`}
+                >
+                  <MouseIcon enabled={mouseSteeringEnabled} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onTogglePause}
+                aria-label={isPaused ? 'استئناف اللعب' : 'إيقاف مؤقت'}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-slate-900/15 bg-white/95 text-[#0F172A] shadow-md transition hover:bg-slate-100 active:scale-95"
+              >
+                <PauseIcon paused={isPaused} />
+              </button>
+              <button
+                type="button"
+                data-testid="hud-mute-btn"
+                onClick={onToggleMute}
+                aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
+                className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 shadow-md transition active:scale-95 ${
+                  muted
+                    ? 'border-rose-300 bg-rose-50/95 hover:bg-rose-100'
+                    : 'border-slate-900/15 bg-white/95 hover:bg-slate-100'
+                }`}
+              >
+                <SoundIcon muted={muted} />
+              </button>
+            </div>
+
+            {/* Compact Top-4 Leaderboard */}
+            <div
+              data-testid="hud-leaderboard"
+              className="min-w-[144px] rounded-2xl border-2 border-slate-900/15 bg-white/92 px-2.5 py-2 shadow-md backdrop-blur-sm"
+            >
+              <ul className="space-y-1">
+                {hud.leaderboard.slice(0, 4).map((row, idx) => (
+                  <li
+                    key={row.id}
+                    className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-0.5 text-xs ${
+                      row.isHuman ? 'bg-amber-100/80 font-black' : 'font-bold'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="w-3.5 text-center text-[10px] text-slate-500">
+                        {idx === 0 ? '👑' : idx + 1}
+                      </span>
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-900/20"
+                        style={{ backgroundColor: resolvePlayerColor(row.colorId).fill }}
+                      />
+                      <span className="truncate text-slate-900">{row.name}</span>
+                    </div>
+                    <span className="shrink-0 tabular-nums text-slate-700">
+                      {row.percent.toFixed(1)}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Celebratory Pin Conquered Toast (non-blocking, top-center) */}
+      {toast && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-4 sm:top-20">
+          <div
+            data-testid="hud-pin-toast"
+            dir="rtl"
+            className="rounded-2xl border-2 border-amber-400 bg-white/95 px-4 py-2 text-sm font-black text-slate-900 shadow-lg"
+          >
+            {toast.text}
+          </div>
+        </div>
+      )}
+
+      {/* Pause Modal Overlay */}
+      {isPaused && (
+        <div
+          dir="rtl"
+          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-xs rounded-3xl border-2 border-slate-900/15 bg-white p-6 text-center shadow-2xl">
+            <h2 className="text-2xl font-black text-slate-900">اللعب متوقف مؤقتًا</h2>
+            <p className="mt-1 text-sm font-bold text-slate-500">
+              اضغط المسافة أو زر الاستئناف للمتابعة
+            </p>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="min-h-[48px] w-full rounded-2xl bg-emerald-500 px-4 py-3 text-base font-black text-white shadow-md transition hover:bg-emerald-600 active:scale-[0.98]"
+              >
+                استئناف اللعب
+              </button>
+              <button
+                type="button"
+                onClick={onExit}
+                className="min-h-[48px] w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-base font-black text-slate-700 transition hover:bg-slate-100 active:scale-[0.98]"
+              >
+                العودة
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
