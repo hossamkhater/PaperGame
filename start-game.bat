@@ -50,14 +50,17 @@ if "%FORCE_REBUILD%"=="1" (
         pause
         exit /b 1
     )
-) else if not exist "dist\index.html" (
-    echo [INFO] Building production bundle ^(dist\index.html not found^)...
-    call npm run build
+) else (
+    node -e "const fs=require('fs'),path=require('path');try{const target=fs.statSync('dist/index.html').mtimeMs;const queue=['src','index.html','vite.config.ts','public'];while(queue.length){const p=queue.pop();if(!fs.existsSync(p))continue;const st=fs.statSync(p);if(st.isDirectory()){for(const name of fs.readdirSync(p))queue.push(path.join(p,name));}else if(st.mtimeMs>target){process.exit(1);}}process.exit(0);}catch{process.exit(1);}" >nul 2>nul
     if errorlevel 1 (
-        echo.
-        echo [ERROR] Production build failed. Check the messages above.
-        pause
-        exit /b 1
+        echo [INFO] Building fresh production bundle ^(dist missing or older than source^)...
+        call npm run build
+        if errorlevel 1 (
+            echo.
+            echo [ERROR] Production build failed. Check the messages above.
+            pause
+            exit /b 1
+        )
     )
 )
 

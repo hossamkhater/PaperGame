@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { playUiTap } from '../core/audio/sfx';
 import {
   formatConquestDisplayPercent,
   VICTORY_PERCENT_EPSILON,
@@ -45,6 +46,7 @@ export interface EndMatchOverlayProps {
   session2PTally?: Session2PTally;
   onRematch: () => void;
   onExit: () => void;
+  onOpenLeaderboard?: () => void;
 }
 
 const ACCIDENTAL_SKIP_COOLDOWN_MS = 600;
@@ -54,6 +56,7 @@ export default function EndMatchOverlay({
   session2PTally,
   onRematch,
   onExit,
+  onOpenLeaderboard,
 }: EndMatchOverlayProps) {
   const [canQuickRestart, setCanQuickRestart] = useState(false);
 
@@ -308,6 +311,19 @@ export default function EndMatchOverlay({
             العودة للأطلس
           </button>
         </div>
+        {onOpenLeaderboard && (
+          <button
+            type="button"
+            data-testid="end-leaderboard-button"
+            onClick={() => {
+              playUiTap();
+              onOpenLeaderboard();
+            }}
+            className="mt-2.5 min-h-[44px] w-full rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-2 text-sm font-black text-amber-900 transition hover:bg-amber-100 active:scale-[0.99]"
+          >
+            لوحة المتصدرين 🏆
+          </button>
+        )}
       </div>
     </div>
   );

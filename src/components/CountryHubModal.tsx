@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { PACK_REGISTRY } from '../content/packs/registry';
 import { playUiTap } from '../core/audio/sfx';
+import { HkGamesLogo } from './HkGamesLogo';
 
 export interface CountryHubModalProps {
   completedGovernoratesCount: number;
@@ -46,18 +47,24 @@ export default function CountryHubModal({
         className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border-2 border-[#1E3A5F]/20 bg-white shadow-2xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b-2 border-slate-100 px-5 py-3.5">
-          <h2 className="text-xl font-black text-slate-900">خرائط العالم</h2>
-          <button
-            type="button"
-            onClick={() => {
-              playUiTap();
-              onClose();
-            }}
-            aria-label="إغلاق خرائط العالم"
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl bg-slate-100 text-lg font-black text-slate-700 transition hover:bg-slate-200 active:scale-95"
-          >
-            ✕
-          </button>
+          <div>
+            <h2 className="text-xl font-black text-slate-900">خرائط العالم</h2>
+            <p className="text-xs font-bold text-slate-500">مجموعة ألعاب HK</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <HkGamesLogo size="sm" showWordmark />
+            <button
+              type="button"
+              onClick={() => {
+                playUiTap();
+                onClose();
+              }}
+              aria-label="إغلاق خرائط العالم"
+              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl bg-slate-100 text-lg font-black text-slate-700 transition hover:bg-slate-200 active:scale-95"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">

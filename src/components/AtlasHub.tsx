@@ -5,7 +5,12 @@ import type {
 } from '../content/packs/types';
 import { playUiTap } from '../core/audio/sfx';
 import type { AvatarShapePreferences } from '../core/render/avatarShapes';
-import { resolvePlayerColor } from '../core/render/palette';
+import { PLAYER_COLORS, resolvePlayerColor } from '../core/render/palette';
+import type {
+  CreateProfileInput,
+  ProfilesState,
+  UpdateProfilePatch,
+} from '../core/storage/profileStore';
 import {
   getTotalConqueredCenters,
   getTotalPlayableCenters,
@@ -15,14 +20,23 @@ import {
 import CountryHubModal from './CountryHubModal';
 import EgyptAtlasMap from './EgyptAtlasMap';
 import GovernorateCard from './GovernorateCard';
-import SetupModal from './SetupModal';
+import { HkGamesLogo } from './HkGamesLogo';
+import { LeaderboardModal } from './LeaderboardModal';
+import { ProfileModal } from './ProfileModal';
+import SetupModal, { AvatarShapeIcon } from './SetupModal';
 
 export interface AtlasHubProps {
   adm1: Adm1FeatureCollection;
   centersData: PackCentersData;
   progress: ProgressState;
+  profilesState: ProfilesState;
+  readProfileProgress: (profileId: string) => ProgressState;
   avatarShapes: AvatarShapePreferences;
   twoPlayerSupported: boolean;
+  onSwitchProfile: (profileId: string) => void;
+  onCreateProfile: (input: CreateProfileInput) => void;
+  onUpdateProfile: (profileId: string, patch: UpdateProfilePatch) => void;
+  onDeleteProfile: (profileId: string) => void;
   onSelectHomeGovernorate: (govId: string) => void;
   onUpdatePreferences: (patch: Partial<PlayerPreferences>) => void;
   onUpdateAvatarShapes: (patch: Partial<AvatarShapePreferences>) => void;
@@ -73,8 +87,14 @@ export default function AtlasHub({
   adm1,
   centersData,
   progress,
+  profilesState,
+  readProfileProgress,
   avatarShapes,
   twoPlayerSupported,
+  onSwitchProfile,
+  onCreateProfile,
+  onUpdateProfile,
+  onDeleteProfile,
   onSelectHomeGovernorate,
   onUpdatePreferences,
   onUpdateAvatarShapes,
@@ -90,6 +110,8 @@ export default function AtlasHub({
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [showCountryModal, setShowCountryModal] = useState(false);
   const [showHomeModal, setShowHomeModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
 
   // Close home-governorate picker on Escape
   useEffect(() => {
@@ -138,6 +160,10 @@ export default function AtlasHub({
   const p1Theme = resolvePlayerColor(progress.preferences.player1Color);
   const p2Theme = resolvePlayerColor(progress.preferences.player2Color);
   const freePlay = progress.preferences.freePlay;
+  const activeProfile =
+    profilesState.profiles.find((p) => p.id === profilesState.activeProfileId) ??
+    profilesState.profiles[0] ??
+    null;
 
   return (
     <div
@@ -146,15 +172,16 @@ export default function AtlasHub({
       className="flex h-screen [height:100dvh] w-full flex-col overflow-hidden bg-[#CBE9FF] select-none"
     >
       {/* Top Bar */}
-      <header className="shrink-0 border-b-2 border-[#1E3A5F]/15 bg-white px-3 py-2 shadow-sm sm:px-4">
+      <header className="shrink-0 border-b-2 border-[#1E3A5F]/15 bg-white px-2.5 py-2 shadow-sm sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Start: Title + Dynamic Progress Counters */}
+          {/* Start: Brand Logo + Title + Dynamic Progress Counters */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="truncate text-base font-black text-slate-900 sm:text-xl">
+            <HkGamesLogo size="sm" />
+            <h1 className="truncate text-sm font-black text-slate-900 sm:text-xl">
               أرض الألوان — فتح مصر
             </h1>
 
-            <div className="flex items-center gap-1.5 text-xs font-black">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-black">
               <span
                 data-testid="atlas-gov-progress"
                 className="rounded-xl bg-[#00D64B]/15 px-2.5 py-1 text-[#009E36]"
@@ -170,8 +197,51 @@ export default function AtlasHub({
             </div>
           </div>
 
-          {/* End: Country Selector, Player/Mode Pill, Mute Button */}
-          <div className="flex items-center gap-1.5">
+          {/* End: Profile Switcher, Leaderboard, Country Selector, Setup, Mute Button */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeProfile && (
+              <button
+                type="button"
+                data-testid="profile-switcher-button"
+                onClick={() => {
+                  playUiTap();
+                  setShowProfileModal(true);
+                }}
+                aria-label={`ملف اللاعب الحالي: ${activeProfile.name}`}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#00D64B]/40 bg-emerald-50 px-2.5 py-1 text-xs font-black text-slate-900 transition hover:bg-emerald-100 active:scale-95 sm:min-h-[44px]"
+              >
+                <AvatarShapeIcon
+                  shapeId={activeProfile.avatarShape}
+                  fill={PLAYER_COLORS[activeProfile.colorId].fill}
+                  stroke={
+                    PLAYER_COLORS[activeProfile.colorId].avatarBorder ??
+                    PLAYER_COLORS[activeProfile.colorId].depth
+                  }
+                  className="h-5 w-5 shrink-0"
+                />
+                <span className="max-w-[78px] truncate sm:max-w-[115px]">
+                  {activeProfile.name}
+                </span>
+                <span aria-hidden="true" className="text-[10px] text-slate-500">
+                  ▾
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="leaderboard-button"
+              onClick={() => {
+                playUiTap();
+                setShowLeaderboardModal(true);
+              }}
+              aria-label="لوحة المتصدرين"
+              className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-xl border-2 border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-black text-amber-900 transition hover:bg-amber-100 active:scale-95 sm:min-h-[44px]"
+            >
+              <span aria-hidden="true">🏆</span>
+              <span className="hidden sm:inline">المتصدرون</span>
+            </button>
+
             <button
               type="button"
               data-testid="country-selector-button"
@@ -179,7 +249,7 @@ export default function AtlasHub({
                 playUiTap();
                 setShowCountryModal(true);
               }}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl border-2 border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-black text-slate-900 transition hover:bg-slate-100 active:scale-95"
+              className="flex min-h-[40px] items-center gap-1 rounded-xl border-2 border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-black text-slate-900 transition hover:bg-slate-100 active:scale-95 sm:min-h-[44px] sm:px-3"
             >
               <span>مصر</span>
               <span aria-hidden="true" className="text-[10px] text-slate-500">
@@ -194,7 +264,7 @@ export default function AtlasHub({
                 playUiTap();
                 setShowSetupModal(true);
               }}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl border-2 border-[#007BFF]/30 bg-[#CBE9FF]/50 px-3 py-1.5 text-xs font-black text-slate-900 transition hover:bg-[#CBE9FF] active:scale-95"
+              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#007BFF]/30 bg-[#CBE9FF]/50 px-2.5 py-1 text-xs font-black text-slate-900 transition hover:bg-[#CBE9FF] active:scale-95 sm:min-h-[44px] sm:px-3"
             >
               <span className="flex items-center gap-1">
                 <span
@@ -208,7 +278,7 @@ export default function AtlasHub({
                   />
                 )}
               </span>
-              <span className="hidden max-w-[110px] truncate sm:inline">
+              <span className="hidden max-w-[110px] truncate md:inline">
                 {effectiveMode === '2p'
                   ? 'لاعبان'
                   : progress.preferences.player1Name}
@@ -311,7 +381,13 @@ export default function AtlasHub({
             governorate={selectedGov}
             allGovernorates={centersData.governorates}
             progress={progress}
-            escapeEnabled={!showSetupModal && !showCountryModal && !showHomeModal}
+            escapeEnabled={
+              !showSetupModal &&
+              !showCountryModal &&
+              !showHomeModal &&
+              !showProfileModal &&
+              !showLeaderboardModal
+            }
             onStartMatch={(govId) => {
               playUiTap();
               onStartGovernorate(govId);
@@ -346,6 +422,32 @@ export default function AtlasHub({
           conqueredCentersCount={conqueredCenters}
           totalCentersCount={totalCenters}
           onClose={() => setShowCountryModal(false)}
+        />
+      )}
+
+      {/* Profile Manager Modal */}
+      {showProfileModal && (
+        <ProfileModal
+          profilesState={profilesState}
+          readProfileProgress={readProfileProgress}
+          totalGovernorates={totalGovernorates}
+          totalPlayableCenters={totalCenters}
+          onSwitchProfile={onSwitchProfile}
+          onCreateProfile={onCreateProfile}
+          onUpdateProfile={onUpdateProfile}
+          onDeleteProfile={onDeleteProfile}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
+
+      {/* Offline Leaderboard Modal */}
+      {showLeaderboardModal && (
+        <LeaderboardModal
+          profilesState={profilesState}
+          readProfileProgress={readProfileProgress}
+          totalGovernorates={totalGovernorates}
+          totalPlayableCenters={totalCenters}
+          onClose={() => setShowLeaderboardModal(false)}
         />
       )}
 

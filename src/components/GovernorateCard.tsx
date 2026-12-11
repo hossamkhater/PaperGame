@@ -48,9 +48,13 @@ export default function GovernorateCard({
   const conqueredSet = new Set(
     progress.conqueredCentersByGov[governorate.id] ?? [],
   );
-  const conqueredCount = governorate.centers.filter((c) =>
+  const remainingCenters = governorate.centers.filter(
+    (c) => !conqueredSet.has(c.id),
+  );
+  const conqueredCentersList = governorate.centers.filter((c) =>
     conqueredSet.has(c.id),
-  ).length;
+  );
+  const conqueredCount = conqueredCentersList.length;
   const totalCenters = governorate.centers.length;
   const earnedStars = stats?.stars ?? 0;
   const bestPercent = stats?.bestPercent ?? 0;
@@ -144,59 +148,94 @@ export default function GovernorateCard({
           </button>
         </div>
 
-        {/* Scrollable Centers List */}
+        {/* Scrollable Centers List (Remaining unconquered centers prioritized first) */}
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <div className="mb-2.5 flex items-center justify-between">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
             <h3 className="text-sm font-black text-slate-800">
               المراكز والمدن والأحياء
             </h3>
-            <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900">
-              {conqueredCount} / {totalCenters}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {remainingCenters.length > 0 ? (
+                <span
+                  data-testid="gov-card-remaining-count"
+                  className="rounded-lg bg-rose-50 border border-rose-200 px-2 py-0.5 text-xs font-black text-rose-700"
+                >
+                  المتبقية ({remainingCenters.length})
+                </span>
+              ) : (
+                <span
+                  data-testid="gov-card-remaining-count"
+                  className="rounded-lg bg-[#00D64B]/15 px-2 py-0.5 text-xs font-black text-[#009E36]"
+                >
+                  مكتمل ✓
+                </span>
+              )}
+              <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-900">
+                {conqueredCount} / {totalCenters}
+              </span>
+            </div>
           </div>
 
           <ul
             data-testid="governorate-centers-list"
             className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 md:grid-cols-1"
           >
-            {governorate.centers.map((center) => {
-              const conquered = conqueredSet.has(center.id);
-              return (
-                <li
-                  key={center.id}
-                  data-center-conquered={conquered ? 'true' : 'false'}
-                  className={`flex items-center justify-between gap-2 rounded-xl border-2 px-3 py-2 text-xs font-bold ${
-                    conquered
-                      ? 'border-[#00D64B]/40 bg-[#00D64B]/10 text-slate-900'
-                      : 'border-slate-200 bg-white text-slate-700'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
-                        conquered
-                          ? 'bg-[#00D64B] text-white'
-                          : 'border-2 border-amber-400 bg-white text-amber-600'
-                      }`}
-                    >
-                      {conquered ? '✓' : '○'}
-                    </span>
-                    <span className="truncate font-black text-slate-900">
-                      {center.nameAr}
-                    </span>
-                    {center.isCapital && (
-                      <span className="shrink-0 text-[10px] font-black text-amber-700">
-                        ★
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                    {conquered ? 'مفتوح' : kindBadgeAr(center.kind)}
+            {remainingCenters.map((center) => (
+              <li
+                key={center.id}
+                data-center-conquered="false"
+                className="flex items-center justify-between gap-2 rounded-xl border-2 border-rose-200/80 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-rose-400 bg-rose-50 text-[11px] font-black text-rose-600">
+                    ○
                   </span>
-                </li>
-              );
-            })}
+                  <span className="truncate font-black text-slate-900">
+                    {center.nameAr}
+                  </span>
+                  {center.isCapital && (
+                    <span className="shrink-0 text-[10px] font-black text-amber-700">
+                      ★
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700">
+                    متبقٍ
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                    {kindBadgeAr(center.kind)}
+                  </span>
+                </div>
+              </li>
+            ))}
+
+            {conqueredCentersList.map((center) => (
+              <li
+                key={center.id}
+                data-center-conquered="true"
+                className="flex items-center justify-between gap-2 rounded-xl border-2 border-[#00D64B]/40 bg-[#00D64B]/10 px-3 py-2 text-xs font-bold text-slate-900"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#00D64B] text-[11px] font-black text-white">
+                    ✓
+                  </span>
+                  <span className="truncate font-black text-slate-900">
+                    {center.nameAr}
+                  </span>
+                  {center.isCapital && (
+                    <span className="shrink-0 text-[10px] font-black text-amber-700">
+                      ★
+                    </span>
+                  )}
+                </div>
+
+                <span className="shrink-0 rounded-md bg-[#00D64B]/20 px-1.5 py-0.5 text-[10px] font-black text-[#009E36]">
+                  مفتوح
+                </span>
+              </li>
+            ))}
           </ul>
         </div>
 

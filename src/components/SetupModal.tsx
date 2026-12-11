@@ -90,17 +90,19 @@ function ColorSwatchGrid({
   );
 }
 
-function AvatarShapeIcon({
+export function AvatarShapeIcon({
   shapeId,
   fill,
   stroke,
+  className = 'h-7 w-7',
 }: {
   shapeId: AvatarShapeId;
   fill: string;
   stroke: string;
+  className?: string;
 }) {
   return (
-    <svg viewBox="0 0 32 32" className="h-7 w-7" aria-hidden="true">
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
       {shapeId === 'rounded_square' && (
         <rect
           x="5"

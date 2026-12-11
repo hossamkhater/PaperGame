@@ -4,7 +4,12 @@ import { COLOR_IDS, type PlayerColorId } from '../render/palette';
 
 export const PROGRESS_SCHEMA_VERSION = 2 as const;
 export const PROGRESS_STORAGE_KEY = 'paper-land-egypt:progress:v1';
+export const LEGACY_PROGRESS_V2_STORAGE_KEY = 'paper-land-egypt:progress:v2';
 export const FULL_EGYPT_ARENA_ID = 'EG-ALL' as const;
+
+export function getProfileProgressStorageKey(profileId: string): string {
+  return `${LEGACY_PROGRESS_V2_STORAGE_KEY}:${profileId}`;
+}
 export const DEFAULT_UNLOCKED_GOVERNORATES: readonly string[] = [
   'EG-14', // القاهرة
   'EG-16', // القليوبية
@@ -139,7 +144,7 @@ export function createMemoryStorage(): StorageLike {
   };
 }
 
-function resolveSafeStorage(injected?: StorageLike): StorageLike {
+export function resolveSafeStorage(injected?: StorageLike): StorageLike {
   const fallback = createMemoryStorage();
   let primary: StorageLike | null = injected ?? null;
 
@@ -558,12 +563,15 @@ export function getTotalConqueredCenters(
 // Store Factory
 // =====================================================================
 
-export function createProgressStore(storage?: StorageLike): ProgressStore {
+export function createProgressStore(
+  storage?: StorageLike,
+  storageKey: string = PROGRESS_STORAGE_KEY
+): ProgressStore {
   const safeStorage = resolveSafeStorage(storage);
   let state: ProgressState = createDefaultProgressState();
 
   function persist(): ProgressState {
-    safeStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(state));
+    safeStorage.setItem(storageKey, JSON.stringify(state));
     return cloneState(state);
   }
 
@@ -586,7 +594,7 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
   }
 
   function load(): ProgressState {
-    const rawText = safeStorage.getItem(PROGRESS_STORAGE_KEY);
+    const rawText = safeStorage.getItem(storageKey);
     if (rawText === null) {
       state = createDefaultProgressState();
       return persist();
@@ -615,7 +623,7 @@ export function createProgressStore(storage?: StorageLike): ProgressStore {
   }
 
   function reset(): ProgressState {
-    safeStorage.removeItem(PROGRESS_STORAGE_KEY);
+    safeStorage.removeItem(storageKey);
     state = createDefaultProgressState();
     return persist();
   }

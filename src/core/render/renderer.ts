@@ -1,4 +1,10 @@
 import { WALL_CELL, type ArenaMask, type ProjectedArenaPin } from '../map/arenaMask';
+import {
+  computeEdgeWayfinderPlacement,
+  getViewportMinimapMetrics,
+  resolveActiveTargetPin,
+  type RectBox,
+} from '../map/wayfinder';
 import type { GameEngine } from '../game/engine';
 import type { Entity, GameEvent, GameMode, PlayerSlot } from '../game/types';
 import {
@@ -103,6 +109,8 @@ export class ArenaCanvasRenderer {
     null,
     null,
   ];
+  private readonly focusedPinIds: [string | null, string | null] = [null, null];
+  private readonly minimapBaseCache = new Map<string, HTMLCanvasElement>();
 
   // Lightweight capped FX pools
   private readonly particles: ConfettiParticle[] = [];
@@ -174,6 +182,10 @@ export class ArenaCanvasRenderer {
 
   getPlayerScreenPos(slot: PlayerSlot): { x: number; y: number } | null {
     return this.playerScreenPos[slot - 1];
+  }
+
+  setFocusedPinId(slot: PlayerSlot, pinId: string | null): void {
+    this.focusedPinIds[slot - 1] = pinId;
   }
 
   ingestEvents(events: readonly GameEvent[], engine: GameEngine): void {
@@ -633,6 +645,24 @@ export class ArenaCanvasRenderer {
     // 3. Pin markers in world space (exact arenaMask.pins coordinates, never shifted)
     const humans = entities.filter((e) => e.isHuman);
     const preConqueredSet = new Set(engine.getSnapshot().preConqueredPinIds);
+    const viewportConqueredSet = new Set<string>(preConqueredSet);
+    if (trackedHuman) {
+      for (let i = 0; i < trackedHuman.conqueredPinIds.length; i++) {
+        viewportConqueredSet.add(trackedHuman.conqueredPinIds[i]);
+      }
+    }
+
+    const focusedId =
+      trackedSlot !== null ? this.focusedPinIds[trackedSlot - 1] : null;
+    const targetInfo = resolveActiveTargetPin({
+      pins: this.arenaMask.pins,
+      conqueredPinIds: Array.from(viewportConqueredSet),
+      focusedPinId: focusedId,
+      playerX: trackedHuman ? trackedHuman.x : cam.x,
+      playerY: trackedHuman ? trackedHuman.y : cam.y,
+    });
+    const activeTargetPinId = targetInfo.targetPin?.id ?? null;
+
     for (let i = 0; i < this.arenaMask.pins.length; i++) {
       const pin = this.arenaMask.pins[i];
       if (
@@ -643,7 +673,16 @@ export class ArenaCanvasRenderer {
       ) {
         continue;
       }
-      this.drawPinMarker(ctx, pin, humans, trackedHuman, preConqueredSet, zoom);
+      this.drawPinMarker(
+        ctx,
+        pin,
+        humans,
+        trackedHuman,
+        preConqueredSet,
+        zoom,
+        pin.id === activeTargetPinId,
+        targetInfo.remainingCount,
+      );
     }
 
     // 5. Rotating 3D Paper.io 2 avatars + upright golden crown on #1 leader
@@ -689,6 +728,28 @@ export class ArenaCanvasRenderer {
     // 8. Viewport-strict clamped Arabic pin labels with zero-overlap collision hiding
     this.drawDeClutteredPinLabels(ctx, vp, cam, zoom);
 
+    // 9. Per-viewport translucent corner minimap & off-screen edge wayfinder
+    const minimapMetrics = getViewportMinimapMetrics(vp);
+    this.drawViewportMinimap(
+      engine,
+      vp,
+      minimapMetrics,
+      trackedHuman,
+      viewportConqueredSet,
+      targetInfo.targetPin,
+    );
+
+    if (targetInfo.targetPin) {
+      this.drawOffScreenEdgeWayfinder(
+        vp,
+        cam,
+        zoom,
+        targetInfo.targetPin,
+        targetInfo.isFocused,
+        minimapMetrics.exclusionRect,
+      );
+    }
+
     ctx.restore(); // End viewport clip
   }
 
@@ -699,6 +760,8 @@ export class ArenaCanvasRenderer {
     trackedHuman: Entity | undefined,
     preConqueredSet: ReadonlySet<string>,
     zoom: number,
+    isTargetPin: boolean,
+    remainingCount: number,
   ): void {
     const r = Math.max(6.2, (pin.isCapital ? 9 : 7.2) / Math.sqrt(zoom));
     const isPreConquered = preConqueredSet.has(pin.id);
@@ -707,13 +770,44 @@ export class ArenaCanvasRenderer {
     if (!isPreConquered) {
       if (trackedHuman && trackedHuman.conqueredPinIds.includes(pin.id)) {
         conqueror = trackedHuman;
-      } else {
+      } else if (this.mode === '1p') {
         conqueror = humans.find((h) => h.conqueredPinIds.includes(pin.id));
       }
     }
 
     ctx.save();
     ctx.translate(pin.worldX, pin.worldY);
+
+    // Pulsing on-screen beacon ring for unconquered pins (extra prominent for active target or <= 3 remaining)
+    if (!isPreConquered && !conqueror) {
+      const prominent = isTargetPin || remainingCount <= 3;
+      const speed = prominent ? 2.1 : 1.35;
+      const wave = (this.fxTime * speed) % 1;
+      const maxExpand = prominent ? 1.85 : 1.15;
+      const pulseRadius = r * (1.05 + wave * maxExpand);
+      const pulseAlpha = (1 - wave) * (prominent ? 0.78 : 0.45);
+
+      if (prominent) {
+        ctx.save();
+        ctx.fillStyle = isTargetPin
+          ? 'rgba(255, 42, 60, 0.16)'
+          : 'rgba(245, 158, 11, 0.16)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.strokeStyle = isTargetPin
+        ? `rgba(255, 42, 60, ${pulseAlpha.toFixed(3)})`
+        : `rgba(245, 158, 11, ${pulseAlpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.8, (prominent ? 3.2 : 2.2) / zoom);
+      ctx.beginPath();
+      ctx.arc(0, 0, pulseRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
     ctx.beginPath();
@@ -760,18 +854,20 @@ export class ArenaCanvasRenderer {
       ctx.stroke();
     } else {
       ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = ARENA_COLORS.pinGoldRim;
-      ctx.lineWidth = Math.max(2.2, r * 0.32);
+      ctx.strokeStyle = isTargetPin ? '#FF2A3C' : ARENA_COLORS.pinGoldRim;
+      ctx.lineWidth = Math.max(2.3, r * 0.34);
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = pin.isCapital
-        ? ARENA_COLORS.pinGoldRim
-        : ARENA_COLORS.coastlineOutline;
+      ctx.fillStyle = isTargetPin
+        ? '#FF2A3C'
+        : pin.isCapital
+          ? ARENA_COLORS.pinGoldRim
+          : ARENA_COLORS.coastlineOutline;
       ctx.beginPath();
-      ctx.arc(0, 0, r * (pin.isCapital ? 0.42 : 0.3), 0, Math.PI * 2);
+      ctx.arc(0, 0, r * (isTargetPin || pin.isCapital ? 0.44 : 0.32), 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -980,50 +1076,79 @@ export class ArenaCanvasRenderer {
     ctx.restore();
   }
 
-  private drawMinimap(engine: GameEngine): void {
-    const ctx = this.ctx;
-    const isSmallScreen = this.cssWidth < 520;
-    const mapSize = isSmallScreen ? 96 : 124;
-    const pad = 12;
+  private getOrBuildMinimapBase(size: number): HTMLCanvasElement {
+    const key = `${size}@${this.dpr}`;
+    const existing = this.minimapBaseCache.get(key);
+    if (existing) return existing;
 
-    const x =
-      this.mode === '2p'
-        ? Math.round((this.cssWidth - mapSize) * 0.5)
-        : pad;
-    const y = this.cssHeight - mapSize - pad;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(size * this.dpr));
+    c.height = Math.max(1, Math.round(size * this.dpr));
+
+    const octx = c.getContext('2d');
+    if (octx) {
+      octx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      // Soft translucent sea wash
+      octx.fillStyle = 'rgba(203, 233, 255, 0.56)';
+      octx.fillRect(0, 0, size, size);
+
+      const worldScale = size / this.arenaMask.worldSize;
+      octx.save();
+      octx.scale(worldScale, worldScale);
+
+      octx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      octx.fill(this.arenaPath, 'evenodd');
+
+      octx.strokeStyle = ARENA_COLORS.coastlineOutline;
+      octx.lineWidth = 1.25 / worldScale;
+      octx.lineJoin = 'round';
+      octx.stroke(this.arenaPath);
+      octx.restore();
+    }
+
+    this.minimapBaseCache.set(key, c);
+    return c;
+  }
+
+  private drawViewportMinimap(
+    engine: GameEngine,
+    _vp: ViewportRect,
+    metrics: ReturnType<typeof getViewportMinimapMetrics>,
+    trackedHuman: Entity | undefined,
+    conqueredSet: ReadonlySet<string>,
+    activeTargetPin: ProjectedArenaPin | null,
+  ): void {
+    const ctx = this.ctx;
+    const { innerRect, cardRect } = metrics;
+    const { x, y, width: mapSize } = innerRect;
 
     ctx.save();
 
-    // Card frame
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.strokeStyle = '#1E3A5F';
-    ctx.lineWidth = 2;
+    // Translucent frosted card backdrop
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.strokeStyle = 'rgba(30, 58, 95, 0.28)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(x - 4, y - 4, mapSize + 8, mapSize + 8, 12);
+    ctx.roundRect(cardRect.x, cardRect.y, cardRect.width, cardRect.height, 12);
     ctx.fill();
     ctx.stroke();
 
-    // Inner smooth vector minimap using the exact same cached Path2Ds
+    // Clipped inner minimap content: cached silhouette bitmap + light cached territory tint
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y, mapSize, mapSize, 8);
+    ctx.roundRect(x, y, mapSize, mapSize, 9);
     ctx.clip();
 
-    ctx.fillStyle = ARENA_COLORS.seaWall;
-    ctx.fillRect(x, y, mapSize, mapSize);
+    const baseBitmap = this.getOrBuildMinimapBase(mapSize);
+    ctx.drawImage(baseBitmap, x, y, mapSize, mapSize);
 
     const worldScale = mapSize / this.arenaMask.worldSize;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(worldScale, worldScale);
-
-    // Smooth white arena silhouette
-    ctx.fillStyle = ARENA_COLORS.neutralLand;
-    ctx.fill(this.arenaPath, 'evenodd');
-
-    // Smooth live entity territories clipped inside silhouette
-    ctx.save();
     ctx.clip(this.arenaPath, 'evenodd');
+    ctx.globalAlpha = 0.34;
     const entities = engine.getEntities();
     for (let i = 0; i < entities.length; i++) {
       const e = entities[i];
@@ -1035,48 +1160,205 @@ export class ArenaCanvasRenderer {
       ctx.fill(path, 'evenodd');
     }
     ctx.restore();
-
-    // Crisp miniature coastline outline
-    ctx.strokeStyle = ARENA_COLORS.coastlineOutline;
-    ctx.lineWidth = 1.2 / worldScale;
-    ctx.lineJoin = 'round';
-    ctx.stroke(this.arenaPath);
-
-    ctx.restore();
     ctx.restore();
 
     const scaleX = mapSize / this.arenaMask.width;
     const scaleY = mapSize / this.arenaMask.height;
-    const humans = entities.filter((e) => e.isHuman);
 
-    // Remaining unconquered pins as gold dots
+    // 1. Subtle muted gold dots for already-conquered pins
     for (let i = 0; i < this.arenaMask.pins.length; i++) {
       const pin = this.arenaMask.pins[i];
-      const conquered = humans.some((h) => h.conqueredPinIds.includes(pin.id));
-      if (conquered) continue;
-      ctx.fillStyle = ARENA_COLORS.pinGoldRim;
+      if (!conqueredSet.has(pin.id)) continue;
+      ctx.fillStyle = 'rgba(217, 155, 0, 0.65)';
       ctx.beginPath();
-      ctx.arc(x + pin.gridX * scaleX, y + pin.gridY * scaleY, 2.2, 0, Math.PI * 2);
+      ctx.arc(x + pin.gridX * scaleX, y + pin.gridY * scaleY, 1.9, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Blinking human dot(s)
-    const blinkScale = 0.85 + 0.35 * Math.abs(Math.sin(this.fxTime * 7));
-    for (let i = 0; i < humans.length; i++) {
-      const h = humans[i];
-      if (!h.alive) continue;
-      const theme = resolvePlayerColor(h.colorId);
-      const hx = x + (h.x / this.arenaMask.cellSize) * scaleX;
-      const hy = y + (h.y / this.arenaMask.cellSize) * scaleY;
+    // 2. Bright pulsing coral/red dots for ALL remaining unconquered pins (+ extra ring on active target)
+    const pinPulse = 0.88 + 0.28 * Math.abs(Math.sin(this.fxTime * 5.2));
+    for (let i = 0; i < this.arenaMask.pins.length; i++) {
+      const pin = this.arenaMask.pins[i];
+      if (conqueredSet.has(pin.id)) continue;
+
+      const px = x + pin.gridX * scaleX;
+      const py = y + pin.gridY * scaleY;
+      const isTarget = activeTargetPin?.id === pin.id;
+
+      if (isTarget) {
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.2 * pinPulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FFD600';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.8 * pinPulse, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(255, 42, 60, 0.24)';
+        ctx.beginPath();
+        ctx.arc(px, py, 4.1 * pinPulse, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = '#FF2A3C';
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(px, py, (isTarget ? 2.9 : 2.35) * pinPulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 3. Human player's live dot with crisp white ring
+    if (trackedHuman && trackedHuman.alive) {
+      const theme = resolvePlayerColor(trackedHuman.colorId);
+      const hx = x + (trackedHuman.x / this.arenaMask.cellSize) * scaleX;
+      const hy = y + (trackedHuman.y / this.arenaMask.cellSize) * scaleY;
 
       ctx.fillStyle = theme.fill;
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(hx, hy, 4.2 * blinkScale, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 3.9, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
     }
+
+    ctx.restore();
+  }
+
+  private drawOffScreenEdgeWayfinder(
+    vp: ViewportRect,
+    cam: CameraState,
+    zoom: number,
+    targetPin: ProjectedArenaPin,
+    isFocused: boolean,
+    minimapExclusionRect: RectBox,
+  ): void {
+    const ctx = this.ctx;
+    const isNarrow = vp.width <= 480;
+    const fontSize = isNarrow ? 12 : 13;
+
+    ctx.save();
+    ctx.font = `900 ${fontSize}px Cairo, sans-serif`;
+    const maxTextW = Math.min(130, vp.width * 0.42);
+    const measuredW = Math.min(maxTextW, Math.max(36, ctx.measureText(targetPin.nameAr).width));
+    const dotSize = 10;
+    const padX = 11;
+    const gap = 6;
+    const badgeWidth = Math.ceil(padX * 2 + dotSize + gap + measuredW);
+    const badgeHeight = isNarrow ? 28 : 30;
+
+    const topSafeInset = this.mode === '2p' ? 76 : isNarrow ? 136 : 98;
+    const hudAvoidRects: RectBox[] = [minimapExclusionRect];
+    if (this.mode === '1p') {
+      // Protect top-left controls + leaderboard card and top-right status card
+      hudAvoidRects.push(
+        {
+          x: vp.x,
+          y: vp.y,
+          width: isNarrow ? 156 : 192,
+          height: isNarrow ? 210 : 212,
+        },
+        {
+          x: vp.x + vp.width - (isNarrow ? 222 : 330),
+          y: vp.y,
+          width: isNarrow ? 222 : 330,
+          height: isNarrow ? 136 : 108,
+        },
+      );
+    }
+
+    const placement = computeEdgeWayfinderPlacement({
+      viewport: vp,
+      camX: cam.x,
+      camY: cam.y,
+      zoom,
+      targetWorldX: targetPin.worldX,
+      targetWorldY: targetPin.worldY,
+      badgeWidth,
+      badgeHeight,
+      topSafeInset,
+      edgeMargin: 14,
+      avoidRects: hudAvoidRects,
+    });
+
+    if (!placement.isOffScreen) {
+      ctx.restore();
+      return;
+    }
+
+    const { badgeCenterX: cx, badgeCenterY: cy, angleRad } = placement;
+
+    // Directional triangle mounted cleanly around the outer perimeter pointing toward the pin
+    const rx = badgeWidth * 0.5 + 3;
+    const ry = badgeHeight * 0.5 + 3;
+    const cosA = Math.cos(angleRad);
+    const sinA = Math.sin(angleRad);
+    const perimeterScale = 1 / Math.max(1e-6, Math.hypot(cosA / rx, sinA / ry));
+    const triBaseX = cx + cosA * perimeterScale;
+    const triBaseY = cy + sinA * perimeterScale;
+
+    ctx.save();
+    ctx.translate(triBaseX, triBaseY);
+    ctx.rotate(angleRad);
+    ctx.fillStyle = '#FF2A3C';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(8.5, 0);
+    ctx.lineTo(-2, -5.2);
+    ctx.lineTo(-2, 5.2);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+
+    // Bright frosted edge badge pill
+    const pillLeft = cx - badgeWidth * 0.5;
+    const pillTop = cy - badgeHeight * 0.5;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.beginPath();
+    ctx.roundRect(pillLeft, pillTop + 2, badgeWidth, badgeHeight, badgeHeight * 0.5);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.strokeStyle = isFocused ? '#F59E0B' : '#FF2A3C';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pillLeft, pillTop, badgeWidth, badgeHeight, badgeHeight * 0.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pulsing coral target dot
+    const pulse = 0.85 + 0.22 * Math.abs(Math.sin(this.fxTime * 5.5));
+    const dotX = pillLeft + padX + dotSize * 0.5;
+    ctx.fillStyle = 'rgba(255, 42, 60, 0.25)';
+    ctx.beginPath();
+    ctx.arc(dotX, cy, 6.2 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#FF2A3C';
+    ctx.beginPath();
+    ctx.arc(dotX, cy, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arabic target pin name
+    const textCenterX = dotX + dotSize * 0.5 + gap + measuredW * 0.5;
+    ctx.fillStyle = '#0F172A';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(targetPin.nameAr, textCenterX, cy + 0.5, maxTextW);
 
     ctx.restore();
   }
@@ -1142,8 +1424,6 @@ export class ArenaCanvasRenderer {
       );
     }
 
-    this.drawMinimap(engine);
-
     ctx.restore();
   }
 
@@ -1152,5 +1432,6 @@ export class ArenaCanvasRenderer {
     this.popups.length = 0;
     this.entityPaths.clear();
     this.visualTrails.clear();
+    this.minimapBaseCache.clear();
   }
 }

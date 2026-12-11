@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AtlasHub from './components/AtlasHub';
 import type { EndMatchSummary } from './components/EndMatchOverlay';
 import GameView, { type BankAttemptPayload } from './components/GameView';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { getPackById } from './content/packs/registry';
 import type { Adm1FeatureCollection, PackCentersData } from './content/packs/types';
 import {
@@ -21,12 +22,27 @@ import {
   type AvatarShapePreferences,
 } from './core/render/avatarShapes';
 import {
+  createProfileStore,
+  type CreateProfileInput,
+  type ProfileStore,
+  type ProfilesState,
+  type UpdateProfilePatch,
+} from './core/storage/profileStore';
+import {
   createProgressStore,
   FULL_EGYPT_ARENA_ID,
+  getProfileProgressStorageKey,
   type PlayerPreferences,
   type ProgressState,
+  type ProgressStore,
 } from './core/storage/progressStore';
 import { isTwoPlayerSupported } from './core/utils/device';
+import {
+  applyPendingPwaUpdate,
+  isPwaUpdatePending,
+  setActiveMatchForPwaUpdate,
+  subscribePwaUpdatePending,
+} from './core/utils/pwaUpdate';
 
 interface LoadedPackData {
   adm1: Adm1FeatureCollection;
@@ -41,16 +57,54 @@ interface CompletedReplaySession {
   finishedVictory: boolean;
 }
 
+function summarizeProgressMetrics(p: ProgressState) {
+  let govsCompleted = 0;
+  let starsEarned = p.fullEgyptStats.stars;
+  for (const s of Object.values(p.governorateStats)) {
+    if (s.completed) govsCompleted += 1;
+    starsEarned += s.stars;
+  }
+  let centersConquered = new Set(p.fullEgyptStats.conqueredCapitalIds).size;
+  for (const list of Object.values(p.conqueredCentersByGov)) {
+    centersConquered += new Set(list).size;
+  }
+  return { govsCompleted, starsEarned, centersConquered };
+}
+
 export default function App() {
-  const storeRef = useRef(createProgressStore());
+  const profileStoreRef = useRef<ProfileStore | null>(null);
+  const storeRef = useRef<ProgressStore | null>(null);
+  if (profileStoreRef.current === null) {
+    const ps = createProfileStore();
+    ps.load();
+    profileStoreRef.current = ps;
+  }
+  if (storeRef.current === null) {
+    const active = profileStoreRef.current.getActiveProfile();
+    const progStore = createProgressStore(
+      undefined,
+      getProfileProgressStorageKey(active.id),
+    );
+    progStore.load();
+    storeRef.current = progStore;
+  }
+
   const maskCacheRef = useRef<Map<string, ArenaMask>>(new Map());
 
+  const [profilesState, setProfilesState] = useState<ProfilesState>(() =>
+    profileStoreRef.current!.getState(),
+  );
   const [progress, setProgress] = useState<ProgressState>(() =>
-    storeRef.current.getState(),
+    storeRef.current!.getState(),
   );
-  const [avatarShapes, setAvatarShapes] = useState<AvatarShapePreferences>(() =>
-    loadAvatarShapePrefs(),
-  );
+  const [avatarShapes, setAvatarShapes] = useState<AvatarShapePreferences>(() => {
+    const saved = loadAvatarShapePrefs();
+    const active = profileStoreRef.current!.getActiveProfile();
+    return active.avatarShape !== saved.player1Shape
+      ? saveAvatarShapePrefs({ ...saved, player1Shape: active.avatarShape })
+      : saved;
+  });
+  const [showMatchLeaderboard, setShowMatchLeaderboard] = useState(false);
   const [packData, setPackData] = useState<LoadedPackData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -65,6 +119,18 @@ export default function App() {
   const [twoPlayerSupported, setTwoPlayerSupported] = useState<boolean>(() =>
     isTwoPlayerSupported(),
   );
+  const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState<boolean>(() =>
+    isPwaUpdatePending(),
+  );
+
+  // Track PWA update availability and active-match deferral state
+  useEffect(() => {
+    return subscribePwaUpdatePending(setPwaUpdateAvailable);
+  }, []);
+
+  useEffect(() => {
+    setActiveMatchForPwaUpdate(matchConfig !== null);
+  }, [matchConfig]);
 
   // Sync Web Audio mute state and gesture unlock listeners
   useEffect(() => {
@@ -218,8 +284,9 @@ export default function App() {
   const launchArena = useCallback(
     (arenaId: string) => {
       if (!packData) return;
+      setShowMatchLeaderboard(false);
       const nextKey = matchKey + 1;
-      const latestProgress = storeRef.current.getState();
+      const latestProgress = storeRef.current!.getState();
       const effectiveMode = twoPlayerSupported
         ? latestProgress.preferences.mode
         : '1p';
@@ -261,8 +328,9 @@ export default function App() {
   const handleRematch = useCallback(() => {
     if (!packData || !activeArenaId) return;
     playUiTap();
+    setShowMatchLeaderboard(false);
     const nextKey = matchKey + 1;
-    const latestProgress = storeRef.current.getState();
+    const latestProgress = storeRef.current!.getState();
     const effectiveMode = twoPlayerSupported
       ? latestProgress.preferences.mode
       : '1p';
@@ -312,12 +380,40 @@ export default function App() {
 
   const handleExitToAtlas = useCallback(() => {
     playUiTap();
+    setShowMatchLeaderboard(false);
     completedReplayRef.current = null;
     setIsCompletedReplay(false);
     setMatchConfig(null);
     setActiveArenaId(null);
-    setProgress(storeRef.current.getState());
+    setActiveMatchForPwaUpdate(false);
+    setProgress(storeRef.current!.getState());
+    setProfilesState(profileStoreRef.current!.getState());
+    if (isPwaUpdatePending()) {
+      applyPendingPwaUpdate();
+    }
   }, []);
+
+  const syncDailyProgressDelta = useCallback(
+    (prev: ProgressState, next: ProgressState, attemptsDelta = 0) => {
+      const ps = profileStoreRef.current!;
+      const active = ps.getActiveProfile();
+      const before = summarizeProgressMetrics(prev);
+      const after = summarizeProgressMetrics(next);
+      const govsDelta = Math.max(0, after.govsCompleted - before.govsCompleted);
+      const centersDelta = Math.max(0, after.centersConquered - before.centersConquered);
+      const starsDelta = Math.max(0, after.starsEarned - before.starsEarned);
+      if (govsDelta > 0 || centersDelta > 0 || starsDelta > 0 || attemptsDelta > 0) {
+        ps.recordDailyDelta(active.id, {
+          govsDelta,
+          centersDelta,
+          starsDelta,
+          attemptsDelta,
+        });
+        setProfilesState(ps.getState());
+      }
+    },
+    [],
+  );
 
   const handleGameEvent = useCallback(
     (event: GameEvent) => {
@@ -340,27 +436,42 @@ export default function App() {
           return;
         }
 
-        const next = storeRef.current.recordPinConquered({
+        const prev = storeRef.current!.getState();
+        const next = storeRef.current!.recordPinConquered({
           arenaId: activeArenaId,
           pinId: event.pinId,
           isHuman: true,
         });
         setProgress(next);
+        syncDailyProgressDelta(prev, next, 0);
       }
     },
-    [activeArenaId, matchConfig],
+    [activeArenaId, matchConfig, syncDailyProgressDelta],
   );
 
-  const handleBankAttempt = useCallback((payload: BankAttemptPayload) => {
-    if (completedReplayRef.current) return;
-    const next = storeRef.current.bankAttempt({
-      arenaId: payload.arenaId,
-      attemptPercent: payload.attemptPercent,
-      conqueredPinIds: payload.conqueredPinIds,
-      onlyIfPositive: payload.onlyIfPositive,
-    });
-    setProgress(next);
-  }, []);
+  const handleBankAttempt = useCallback(
+    (payload: BankAttemptPayload) => {
+      if (completedReplayRef.current) return;
+      const prev = storeRef.current!.getState();
+      const next = storeRef.current!.bankAttempt({
+        arenaId: payload.arenaId,
+        attemptPercent: payload.attemptPercent,
+        conqueredPinIds: payload.conqueredPinIds,
+        onlyIfPositive: payload.onlyIfPositive,
+      });
+      setProgress(next);
+      const prevAttempts =
+        payload.arenaId === FULL_EGYPT_ARENA_ID
+          ? prev.fullEgyptStats.attempts
+          : (prev.governorateStats[payload.arenaId]?.attempts ?? 0);
+      const nextAttempts =
+        payload.arenaId === FULL_EGYPT_ARENA_ID
+          ? next.fullEgyptStats.attempts
+          : (next.governorateStats[payload.arenaId]?.attempts ?? 0);
+      syncDailyProgressDelta(prev, next, Math.max(0, nextAttempts - prevAttempts));
+    },
+    [syncDailyProgressDelta],
+  );
 
   const handleReplayAttemptEnd = useCallback(
     (payload: { attemptPercent: number; newPinIds: string[] }) => {
@@ -376,6 +487,9 @@ export default function App() {
         attempts: prev.attempts + 1,
         conqueredPinIds: mergedPins,
       };
+      const ps = profileStoreRef.current!;
+      ps.recordDailyDelta(ps.getActiveProfile().id, { attemptsDelta: 1 });
+      setProfilesState(ps.getState());
     },
     [],
   );
@@ -398,8 +512,8 @@ export default function App() {
         ...summary.p1ConqueredPinIds,
         ...(summary.p2ConqueredPinIds ?? []),
       ];
-      const latest = storeRef.current.getState();
-      const next = storeRef.current.handleMatchEnd({
+      const latest = storeRef.current!.getState();
+      const next = storeRef.current!.handleMatchEnd({
         arenaId: summary.arenaId,
         mode: summary.mode,
         outcome: summary.phase,
@@ -412,33 +526,156 @@ export default function App() {
         centersDataset: packData.centers,
       });
       setProgress(next);
+      syncDailyProgressDelta(
+        latest,
+        next,
+        replayActive && summary.phase === 'VICTORY' ? 1 : 0,
+      );
     },
-    [packData],
+    [packData, syncDailyProgressDelta],
   );
 
   const handleUpdatePreferences = useCallback(
     (patch: Partial<PlayerPreferences>) => {
-      const next = storeRef.current.updatePreferences(patch);
+      const next = storeRef.current!.updatePreferences(patch);
       setProgress(next);
+      if (patch.player1Name !== undefined || patch.player1Color !== undefined) {
+        const ps = profileStoreRef.current!;
+        ps.updateProfile(ps.getActiveProfile().id, {
+          name: patch.player1Name !== undefined ? next.preferences.player1Name : undefined,
+          colorId:
+            patch.player1Color !== undefined ? next.preferences.player1Color : undefined,
+        });
+        setProfilesState(ps.getState());
+      }
     },
     [],
   );
 
   const handleUpdateAvatarShapes = useCallback(
     (patch: Partial<AvatarShapePreferences>) => {
-      setAvatarShapes((prev) => saveAvatarShapePrefs({ ...prev, ...patch }));
+      setAvatarShapes((prev) => {
+        const saved = saveAvatarShapePrefs({ ...prev, ...patch });
+        if (patch.player1Shape !== undefined) {
+          const ps = profileStoreRef.current!;
+          ps.updateProfile(ps.getActiveProfile().id, {
+            avatarShape: saved.player1Shape,
+          });
+          setProfilesState(ps.getState());
+        }
+        return saved;
+      });
     },
     [],
   );
 
+  const handleSwitchProfile = useCallback((profileId: string) => {
+    const ps = profileStoreRef.current!;
+    const nextProfiles = ps.switchProfile(profileId);
+    const active = ps.getActiveProfile();
+    const nextStore = createProgressStore(
+      undefined,
+      getProfileProgressStorageKey(active.id),
+    );
+    const loadedProgress = nextStore.load();
+    storeRef.current = nextStore;
+    setProfilesState(nextProfiles);
+    setProgress(loadedProgress);
+    setAvatarShapes((prev) =>
+      saveAvatarShapePrefs({ ...prev, player1Shape: active.avatarShape }),
+    );
+  }, []);
+
+  const handleCreateProfile = useCallback((input: CreateProfileInput) => {
+    const ps = profileStoreRef.current!;
+    const created = ps.createProfile(input);
+    const nextStore = createProgressStore(
+      undefined,
+      getProfileProgressStorageKey(created.id),
+    );
+    const loadedProgress = nextStore.load();
+    storeRef.current = nextStore;
+    setProfilesState(ps.getState());
+    setProgress(loadedProgress);
+    setAvatarShapes((prev) =>
+      saveAvatarShapePrefs({ ...prev, player1Shape: created.avatarShape }),
+    );
+  }, []);
+
+  const handleUpdateProfile = useCallback(
+    (profileId: string, patch: UpdateProfilePatch) => {
+      const ps = profileStoreRef.current!;
+      const updated = ps.updateProfile(profileId, patch);
+      setProfilesState(ps.getState());
+      if (!updated) return;
+
+      const isActive = ps.getActiveProfile().id === profileId;
+      if (patch.name !== undefined || patch.colorId !== undefined) {
+        if (isActive) {
+          const next = storeRef.current!.updatePreferences({
+            player1Name: updated.name,
+            player1Color: updated.colorId,
+          });
+          setProgress(next);
+        } else {
+          const otherStore = createProgressStore(
+            undefined,
+            getProfileProgressStorageKey(profileId),
+          );
+          otherStore.load();
+          otherStore.updatePreferences({
+            player1Name: updated.name,
+            player1Color: updated.colorId,
+          });
+        }
+      }
+      if (isActive && patch.avatarShape !== undefined) {
+        setAvatarShapes((prev) =>
+          saveAvatarShapePrefs({ ...prev, player1Shape: updated.avatarShape }),
+        );
+      }
+    },
+    [],
+  );
+
+  const handleDeleteProfile = useCallback((profileId: string) => {
+    const ps = profileStoreRef.current!;
+    const wasActive = ps.getActiveProfile().id === profileId;
+    const res = ps.deleteProfile(profileId);
+    setProfilesState(res.state);
+    if (res.deleted && wasActive) {
+      const active = ps.getActiveProfile();
+      const nextStore = createProgressStore(
+        undefined,
+        getProfileProgressStorageKey(active.id),
+      );
+      const loadedProgress = nextStore.load();
+      storeRef.current = nextStore;
+      setProgress(loadedProgress);
+      setAvatarShapes((prev) =>
+        saveAvatarShapePrefs({ ...prev, player1Shape: active.avatarShape }),
+      );
+    }
+  }, []);
+
+  const readProfileProgress = useCallback(
+    (profileId: string): ProgressState => {
+      if (profileId === profilesState.activeProfileId) {
+        return progress;
+      }
+      return profileStoreRef.current!.readProfileProgress(profileId);
+    },
+    [profilesState.activeProfileId, progress],
+  );
+
   const handleSelectHomeGovernorate = useCallback((govId: string) => {
-    const next = storeRef.current.setHomeGovernorate(govId);
+    const next = storeRef.current!.setHomeGovernorate(govId);
     setProgress(next);
   }, []);
 
   const handleReset2PTally = useCallback(() => {
-    const current = storeRef.current.getState();
-    const next = storeRef.current.save({
+    const current = storeRef.current!.getState();
+    const next = storeRef.current!.save({
       ...current,
       session2PTally: { p1Wins: 0, p2Wins: 0 },
     });
@@ -446,8 +683,8 @@ export default function App() {
   }, []);
 
   const handleToggleMute = useCallback(() => {
-    const current = storeRef.current.getState();
-    const next = storeRef.current.updatePreferences({
+    const current = storeRef.current!.getState();
+    const next = storeRef.current!.updatePreferences({
       muted: !current.preferences.muted,
     });
     setSfxMuted(next.preferences.muted);
@@ -455,30 +692,50 @@ export default function App() {
   }, []);
 
   const handleToggleMouseSteering = useCallback((nextEnabled: boolean) => {
-    const next = storeRef.current.updatePreferences({
+    const next = storeRef.current!.updatePreferences({
       mouseSteering: nextEnabled,
     });
     setProgress(next);
   }, []);
 
   if (matchConfig) {
+    const totalPlayableCenters = packData
+      ? packData.centers.governorates.reduce(
+          (sum, gov) => sum + gov.centers.length,
+          0,
+        )
+      : 0;
     return (
-      <GameView
-        key={matchKey}
-        config={matchConfig}
-        muted={progress.preferences.muted}
-        initialMouseSteering={progress.preferences.mouseSteering}
-        isCompletedReplay={isCompletedReplay}
-        session2PTally={progress.session2PTally}
-        onGameEvent={handleGameEvent}
-        onBankAttempt={handleBankAttempt}
-        onReplayAttemptEnd={handleReplayAttemptEnd}
-        onMatchEnd={handleMatchEnd}
-        onToggleMouseSteering={handleToggleMouseSteering}
-        onRematch={handleRematch}
-        onExit={handleExitToAtlas}
-        onToggleMute={handleToggleMute}
-      />
+      <>
+        <GameView
+          key={matchKey}
+          config={matchConfig}
+          muted={progress.preferences.muted}
+          initialMouseSteering={progress.preferences.mouseSteering}
+          isCompletedReplay={isCompletedReplay}
+          pwaUpdateAvailable={pwaUpdateAvailable}
+          session2PTally={progress.session2PTally}
+          onApplyPwaUpdate={applyPendingPwaUpdate}
+          onGameEvent={handleGameEvent}
+          onBankAttempt={handleBankAttempt}
+          onReplayAttemptEnd={handleReplayAttemptEnd}
+          onMatchEnd={handleMatchEnd}
+          onToggleMouseSteering={handleToggleMouseSteering}
+          onRematch={handleRematch}
+          onExit={handleExitToAtlas}
+          onToggleMute={handleToggleMute}
+          onOpenLeaderboard={() => setShowMatchLeaderboard(true)}
+        />
+        {showMatchLeaderboard && (
+          <LeaderboardModal
+            profilesState={profilesState}
+            readProfileProgress={readProfileProgress}
+            totalGovernorates={packData?.centers.governorates.length ?? 27}
+            totalPlayableCenters={totalPlayableCenters}
+            onClose={() => setShowMatchLeaderboard(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -520,8 +777,14 @@ export default function App() {
       adm1={packData.adm1}
       centersData={packData.centers}
       progress={progress}
+      profilesState={profilesState}
+      readProfileProgress={readProfileProgress}
       avatarShapes={avatarShapes}
       twoPlayerSupported={twoPlayerSupported}
+      onSwitchProfile={handleSwitchProfile}
+      onCreateProfile={handleCreateProfile}
+      onUpdateProfile={handleUpdateProfile}
+      onDeleteProfile={handleDeleteProfile}
       onSelectHomeGovernorate={handleSelectHomeGovernorate}
       onUpdatePreferences={handleUpdatePreferences}
       onUpdateAvatarShapes={handleUpdateAvatarShapes}

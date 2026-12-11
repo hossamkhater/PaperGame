@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   formatConquestDisplayPercent,
   VICTORY_PERCENT_EPSILON,
@@ -26,6 +27,18 @@ export interface HudPlayerSummary {
   alive: boolean;
 }
 
+export interface HudRemainingPinItem {
+  id: string;
+  nameAr: string;
+  isCapital: boolean;
+}
+
+export interface HudActiveTargetPin {
+  id: string;
+  nameAr: string;
+  isFocused: boolean;
+}
+
 export interface HudToast {
   id: number;
   text: string;
@@ -41,6 +54,8 @@ export interface HudSnapshot {
   leaderboard: HudLeaderboardRow[];
   p1: HudPlayerSummary;
   p2: HudPlayerSummary | null;
+  remainingPins: HudRemainingPinItem[];
+  activeTargetPin: HudActiveTargetPin | null;
 }
 
 export interface Session2PTally {
@@ -55,7 +70,10 @@ export interface MatchHudProps {
   muted: boolean;
   mouseSteeringEnabled: boolean;
   showMouseSteerToggle: boolean;
+  pwaUpdateAvailable?: boolean;
   session2PTally?: Session2PTally;
+  onSelectTargetPin: (pinId: string) => void;
+  onApplyPwaUpdate?: () => void;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleMouseSteering: () => void;
@@ -137,7 +155,9 @@ function MouseIcon({ enabled }: { enabled: boolean }) {
     >
       <rect x="6" y="3" width="12" height="18" rx="6" />
       <line x1="12" y1="7" x2="12" y2="11" />
-      {!enabled && <line x1="4" y1="4" x2="20" y2="20" stroke="#FF2A3C" strokeWidth="2.4" />}
+      {!enabled && (
+        <line x1="4" y1="4" x2="20" y2="20" stroke="#FF2A3C" strokeWidth="2.4" />
+      )}
     </svg>
   );
 }
@@ -149,20 +169,147 @@ export default function MatchHud({
   muted,
   mouseSteeringEnabled,
   showMouseSteerToggle,
+  pwaUpdateAvailable = false,
   session2PTally,
+  onSelectTargetPin,
+  onApplyPwaUpdate,
   onTogglePause,
   onToggleMute,
   onToggleMouseSteering,
   onExit,
 }: MatchHudProps) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const popoverAreaRef = useRef<HTMLDivElement | null>(null);
+
   const isPaused = hud.phase === 'PAUSED';
   const pinTerm = hud.isFullEgypt ? 'العواصم' : 'المراكز';
+  const remainingTerm = hud.isFullEgypt ? 'العواصم المتبقية' : 'المراكز المتبقية';
   const rawTotalPercent = hud.bankedPercent + hud.currentAttemptPercent;
   const displayTotalPercent = formatConquestDisplayPercent(rawTotalPercent);
   const hasFullPercent = rawTotalPercent >= VICTORY_PERCENT_EPSILON;
-  const hasAllPins = hud.totalPins === 0 || hud.p1.conqueredCount >= hud.totalPins;
+  const hasAllPins = hud.totalPins === 0 || hud.remainingPins.length === 0;
   const bankedBarPct = Math.max(0, Math.min(100, hud.bankedPercent));
-  const liveBarPct = Math.max(0, Math.min(100 - bankedBarPct, hud.currentAttemptPercent));
+  const liveBarPct = Math.max(
+    0,
+    Math.min(100 - bankedBarPct, hud.currentAttemptPercent),
+  );
+
+  // Close popover if match pauses/ends or all pins are conquered
+  useEffect(() => {
+    if (
+      isPaused ||
+      hud.remainingPins.length === 0 ||
+      hud.phase === 'VICTORY' ||
+      hud.phase === 'GAME_OVER' ||
+      hud.phase === 'ROUND_OVER'
+    ) {
+      setPopoverOpen(false);
+    }
+  }, [hud.phase, hud.remainingPins.length, isPaused]);
+
+  // Close popover on outside tap/click or Escape key
+  useEffect(() => {
+    if (!popoverOpen) return;
+
+    const onPointerDownOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && popoverAreaRef.current?.contains(target)) {
+        return;
+      }
+      setPopoverOpen(false);
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPopoverOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', onPointerDownOutside);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDownOutside);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [popoverOpen]);
+
+  const stopCanvasPointer = (e: React.PointerEvent) => {
+    e.stopPropagation();
+  };
+
+  const targetBadgeLabel =
+    hud.activeTargetPin && hud.remainingPins.length > 0
+      ? hud.remainingPins.length === 1
+        ? `المتبقي: ${hud.activeTargetPin.nameAr}`
+        : hud.activeTargetPin.isFocused
+          ? `الهدف: ${hud.activeTargetPin.nameAr}`
+          : `الأقرب: ${hud.activeTargetPin.nameAr}`
+      : null;
+
+  const renderRemainingCentersPopover = (alignClass = 'start-0') => {
+    if (!popoverOpen || hud.remainingPins.length === 0) return null;
+    return (
+      <div
+        dir="rtl"
+        data-testid="hud-remaining-centers-popover"
+        onPointerDown={stopCanvasPointer}
+        className={`absolute ${alignClass} top-full z-30 mt-1.5 flex max-h-[42dvh] w-[min(85vw,248px)] flex-col overflow-hidden rounded-2xl border-2 border-slate-900/15 bg-white/95 shadow-xl backdrop-blur-sm`}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-3 py-2">
+          <span className="text-xs font-black text-slate-900">
+            {remainingTerm} ({hud.remainingPins.length})
+          </span>
+          <button
+            type="button"
+            onPointerDown={stopCanvasPointer}
+            onClick={() => setPopoverOpen(false)}
+            aria-label="إغلاق قائمة المراكز المتبقية"
+            className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-600 hover:bg-slate-200"
+          >
+            ✕
+          </button>
+        </div>
+
+        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
+          {hud.remainingPins.map((pin) => {
+            const isSelectedTarget = hud.activeTargetPin?.id === pin.id;
+            return (
+              <li key={pin.id}>
+                <button
+                  type="button"
+                  data-testid={`remaining-center-${pin.id}`}
+                  onPointerDown={stopCanvasPointer}
+                  onClick={() => {
+                    onSelectTargetPin(pin.id);
+                    setPopoverOpen(false);
+                  }}
+                  className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-right text-xs font-bold transition active:scale-[0.98] ${
+                    isSelectedTarget
+                      ? 'bg-rose-50 text-rose-800 ring-1 ring-rose-300'
+                      : 'text-slate-800 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF2A3C]" />
+                    <span className="truncate font-black">{pin.nameAr}</span>
+                    {pin.isCapital && (
+                      <span className="shrink-0 text-[10px] text-amber-600">★</span>
+                    )}
+                  </span>
+                  {isSelectedTarget && (
+                    <span className="shrink-0 rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-black text-rose-700">
+                      {hud.activeTargetPin?.isFocused ? 'محدد' : 'الأقرب'}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  };
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-3">
@@ -175,67 +322,113 @@ export default function MatchHud({
           data-testid="hud-2p-topbar"
         >
           {/* Physical LEFT: Player 1 (WASD) */}
-          <div
-            dir="rtl"
-            data-testid="hud-p1"
-            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
-          >
-            <span
-              className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
-              style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
-            />
-            <div className="flex flex-col text-right leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-black text-slate-900">{hud.p1.name}</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                  WASD
-                </span>
-              </div>
-              <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
-                <span className="text-slate-900">{hud.p1.percent.toFixed(1)}%</span>
-                <span className="text-amber-700">
-                  {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
-                </span>
+          <div ref={popoverAreaRef} className="pointer-events-auto relative">
+            <div
+              dir="rtl"
+              data-testid="hud-p1"
+              className="flex items-center gap-2.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm"
+            >
+              <span
+                className="h-4 w-4 shrink-0 rounded-md border border-slate-900/20 shadow-inner"
+                style={{ backgroundColor: resolvePlayerColor(hud.p1.colorId).fill }}
+              />
+              <div className="flex flex-col text-right leading-tight">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-black text-slate-900">
+                    {hud.p1.name}
+                  </span>
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                    WASD
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-2 text-xs font-bold text-slate-700">
+                  <span className="text-slate-900">{hud.p1.percent.toFixed(1)}%</span>
+                  <button
+                    type="button"
+                    data-testid="hud-centers-counter"
+                    onPointerDown={stopCanvasPointer}
+                    onClick={() => {
+                      if (hud.remainingPins.length > 0) {
+                        setPopoverOpen((v) => !v);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-black ${
+                      hasAllPins
+                        ? 'bg-[#00D64B]/20 text-[#009E36]'
+                        : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                    }`}
+                  >
+                    <span>
+                      {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
+                    </span>
+                    {hud.remainingPins.length > 0 ? (
+                      <span aria-hidden="true" className="text-[10px]">
+                        ▾
+                      </span>
+                    ) : (
+                      <span aria-hidden="true">✓</span>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
+            {renderRemainingCentersPopover('left-0')}
           </div>
 
           {/* Center Controls + 2P Session Tally */}
-          <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={onTogglePause}
-              aria-label={isPaused ? 'استئناف اللعب' : 'إيقاف مؤقت'}
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-slate-100 text-[#0F172A] transition hover:bg-slate-200 active:scale-95"
-            >
-              <PauseIcon paused={isPaused} />
-            </button>
+          <div className="pointer-events-auto flex flex-col items-center gap-1">
+            <div className="flex items-center gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur-sm">
+              <button
+                type="button"
+                onPointerDown={stopCanvasPointer}
+                onClick={onTogglePause}
+                aria-label={isPaused ? 'استئناف اللعب' : 'إيقاف مؤقت'}
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl bg-slate-100 text-[#0F172A] transition hover:bg-slate-200 active:scale-95"
+              >
+                <PauseIcon paused={isPaused} />
+              </button>
 
-            <div
-              dir="ltr"
-              className="flex flex-col items-center px-2 text-center leading-tight"
-            >
-              <span className="text-[10px] font-bold text-slate-500">
-                {hud.arenaNameAr}
-              </span>
-              <span className="text-sm font-black text-slate-900">
-                {session2PTally ? `${session2PTally.p1Wins} — ${session2PTally.p2Wins}` : '0 — 0'}
-              </span>
+              <div
+                dir="ltr"
+                className="flex flex-col items-center px-2 text-center leading-tight"
+              >
+                <span className="text-[10px] font-bold text-slate-500">
+                  {hud.arenaNameAr}
+                </span>
+                <span className="text-sm font-black text-slate-900">
+                  {session2PTally
+                    ? `${session2PTally.p1Wins} — ${session2PTally.p2Wins}`
+                    : '0 — 0'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                data-testid="hud-mute-btn"
+                onPointerDown={stopCanvasPointer}
+                onClick={onToggleMute}
+                aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
+                className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition active:scale-95 ${
+                  muted
+                    ? 'bg-rose-50 hover:bg-rose-100'
+                    : 'bg-slate-100 hover:bg-slate-200'
+                }`}
+              >
+                <SoundIcon muted={muted} />
+              </button>
             </div>
 
-            <button
-              type="button"
-              data-testid="hud-mute-btn"
-              onClick={onToggleMute}
-              aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
-              className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition active:scale-95 ${
-                muted
-                  ? 'bg-rose-50 hover:bg-rose-100'
-                  : 'bg-slate-100 hover:bg-slate-200'
-              }`}
-            >
-              <SoundIcon muted={muted} />
-            </button>
+            {pwaUpdateAvailable && onApplyPwaUpdate && (
+              <button
+                type="button"
+                data-testid="hud-update-btn"
+                onPointerDown={stopCanvasPointer}
+                onClick={onApplyPwaUpdate}
+                className="rounded-xl border border-[#007BFF] bg-[#007BFF] px-3 py-1 text-[11px] font-black text-white shadow-md transition hover:brightness-105 active:scale-95"
+              >
+                تحديث متاح ↻
+              </button>
+            )}
           </div>
 
           {/* Physical RIGHT: Player 2 (Arrows) */}
@@ -271,9 +464,12 @@ export default function MatchHud({
           className="flex w-full items-start justify-between gap-2"
           data-testid="hud-1p-topbar"
         >
-          {/* Start side: Arena Name, Banked Two-Segment Progress Bar, and Centers/Capitals Counter */}
-          <div className="pointer-events-auto flex max-w-[60vw] flex-col gap-1.5 sm:max-w-[300px]">
-            <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-3 py-2 shadow-md backdrop-blur-sm">
+          {/* Start side: Arena Name, Clickable Remaining-Centers Pill + Target Badge, Banked Progress Bar */}
+          <div
+            ref={popoverAreaRef}
+            className="pointer-events-auto relative flex min-w-0 max-w-[calc(100%-146px)] flex-1 flex-col gap-1.5 sm:max-w-[310px]"
+          >
+            <div className="flex flex-col gap-1.5 rounded-2xl border-2 border-slate-900/15 bg-white/95 px-2.5 py-2 shadow-md backdrop-blur-sm sm:px-3">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span
@@ -285,20 +481,48 @@ export default function MatchHud({
                   </span>
                 </div>
 
-                <span
+                <button
+                  type="button"
                   data-testid="hud-centers-counter"
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black sm:text-xs ${
+                  onPointerDown={stopCanvasPointer}
+                  onClick={() => {
+                    if (hud.remainingPins.length > 0) {
+                      setPopoverOpen((v) => !v);
+                    }
+                  }}
+                  aria-expanded={popoverOpen}
+                  aria-label={`${pinTerm}: ${hud.p1.conqueredCount} من ${hud.totalPins}`}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-black transition sm:text-xs ${
                     hasAllPins
                       ? 'bg-[#00D64B]/20 text-[#009E36]'
-                      : 'bg-amber-100 text-amber-900'
+                      : 'bg-amber-100 text-amber-900 hover:bg-amber-200 active:scale-95'
                   }`}
                 >
                   <span>
                     {pinTerm}: {hud.p1.conqueredCount}/{hud.totalPins}
                   </span>
-                  {hasAllPins && <span aria-hidden="true">✓</span>}
-                </span>
+                  {hud.remainingPins.length > 0 ? (
+                    <span aria-hidden="true" className="text-[10px]">
+                      ▾
+                    </span>
+                  ) : (
+                    <span aria-hidden="true">✓</span>
+                  )}
+                </button>
               </div>
+
+              {targetBadgeLabel && (
+                <button
+                  type="button"
+                  data-testid="hud-target-badge"
+                  onPointerDown={stopCanvasPointer}
+                  onClick={() => setPopoverOpen((v) => !v)}
+                  className="inline-flex max-w-full items-center gap-1.5 self-start rounded-lg bg-rose-50 px-2 py-0.5 text-[11px] font-black text-rose-800 ring-1 ring-rose-200 transition hover:bg-rose-100 active:scale-[0.98]"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#FF2A3C]" />
+                  <span className="truncate">{targetBadgeLabel}</span>
+                </button>
+              )}
 
               {/* Clean Two-Segment Banked Conquest Credit Bar */}
               <div className="space-y-1">
@@ -337,17 +561,22 @@ export default function MatchHud({
                 </div>
               </div>
             </div>
+
+            {renderRemainingCentersPopover('start-0')}
           </div>
 
           {/* End side: Controls + Compact Top-4 Leaderboard */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+          <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-1.5">
             <div className="flex items-center gap-1.5">
               {showMouseSteerToggle && (
                 <button
                   type="button"
                   data-testid="hud-mouse-steer-btn"
+                  onPointerDown={stopCanvasPointer}
                   onClick={onToggleMouseSteering}
-                  title={mouseSteeringEnabled ? 'التحكم بالماوس مفعّل' : 'التحكم بالماوس متوقف'}
+                  title={
+                    mouseSteeringEnabled ? 'التحكم بالماوس مفعّل' : 'التحكم بالماوس متوقف'
+                  }
                   aria-label={
                     mouseSteeringEnabled
                       ? 'إيقاف التحكم بالماوس'
@@ -364,6 +593,7 @@ export default function MatchHud({
               )}
               <button
                 type="button"
+                onPointerDown={stopCanvasPointer}
                 onClick={onTogglePause}
                 aria-label={isPaused ? 'استئناف اللعب' : 'إيقاف مؤقت'}
                 className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-slate-900/15 bg-white/95 text-[#0F172A] shadow-md transition hover:bg-slate-100 active:scale-95"
@@ -373,6 +603,7 @@ export default function MatchHud({
               <button
                 type="button"
                 data-testid="hud-mute-btn"
+                onPointerDown={stopCanvasPointer}
                 onClick={onToggleMute}
                 aria-label={muted ? 'تشغيل الصوت' : 'كتم الصوت'}
                 className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 shadow-md transition active:scale-95 ${
@@ -385,20 +616,32 @@ export default function MatchHud({
               </button>
             </div>
 
+            {pwaUpdateAvailable && onApplyPwaUpdate && (
+              <button
+                type="button"
+                data-testid="hud-update-btn"
+                onPointerDown={stopCanvasPointer}
+                onClick={onApplyPwaUpdate}
+                className="rounded-xl border border-[#007BFF] bg-[#007BFF] px-2.5 py-1 text-[11px] font-black text-white shadow-md transition hover:brightness-105 active:scale-95"
+              >
+                تحديث متاح ↻
+              </button>
+            )}
+
             {/* Compact Top-4 Leaderboard */}
             <div
               data-testid="hud-leaderboard"
-              className="min-w-[144px] rounded-2xl border-2 border-slate-900/15 bg-white/92 px-2.5 py-2 shadow-md backdrop-blur-sm"
+              className="w-[138px] rounded-2xl border-2 border-slate-900/15 bg-white/92 px-2 py-2 shadow-md backdrop-blur-sm sm:w-auto sm:min-w-[148px] sm:px-2.5"
             >
               <ul className="space-y-1">
                 {hud.leaderboard.slice(0, 4).map((row, idx) => (
                   <li
                     key={row.id}
-                    className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-0.5 text-xs ${
+                    className={`flex items-center justify-between gap-1.5 rounded-lg px-1.5 py-0.5 text-[11px] sm:gap-2 sm:text-xs ${
                       row.isHuman ? 'bg-amber-100/80 font-black' : 'font-bold'
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1">
                       <span className="w-3.5 text-center text-[10px] text-slate-500">
                         {idx === 0 ? '👑' : idx + 1}
                       </span>

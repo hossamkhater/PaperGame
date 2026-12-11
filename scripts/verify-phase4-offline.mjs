@@ -394,6 +394,7 @@ async function main() {
       return {
         navigatorOnLine: navigator.onLine,
         swStillControlling: navigator.serviceWorker.controller !== null,
+        hasHkLogo: Boolean(document.querySelector('[data-testid="hk-games-logo"]')),
         svgGovCount: document.querySelectorAll('[data-testid^="gov-path-"]').length,
         govProgressText: document.querySelector('[data-testid="atlas-gov-progress"]')?.textContent?.trim(),
         centersProgressText: document.querySelector('[data-testid="atlas-centers-progress"]')?.textContent?.trim(),
@@ -402,12 +403,218 @@ async function main() {
       };
     })()`);
 
-    // Select القليوبية (EG-16) and launch gameplay completely offline!
+    // -----------------------------------------------------------------
+    // Phase 5A Offline Verification: Multi-Profile, Parent Gate & Leaderboard (Desktop 1280x800)
+    // -----------------------------------------------------------------
+    await cdp.eval(`document.querySelector('[data-testid="profile-switcher-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="profile-modal"]'))`,
+      'ProfileModal opened offline on desktop',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="open-create-profile-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="profile-name-input"]'))`,
+      'Profile create form opened',
+    );
+    await cdp.eval(`(() => {
+      const input = document.querySelector('[data-testid="profile-name-input"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'سلمى');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await cdp.eval(`document.querySelector('[data-testid="profile-form-shape-star_badge"]').click()`);
+    await cdp.eval(`document.querySelector('[data-testid="save-profile-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-profile-name="سلمى"]'))`,
+      'Created profile سلمى persisted',
+    );
+
+    const profileModalDesktopCheck = await cdp.eval(`(() => {
+      const salmaCard = document.querySelector('[data-profile-name="سلمى"]');
+      const firstCard = document.querySelector('[data-profile-name="بطل 1"]');
+      const salmaId = salmaCard?.getAttribute('data-testid')?.replace('profile-card-', '') || '';
+      const firstId = firstCard?.getAttribute('data-testid')?.replace('profile-card-', '') || '';
+      const salmaOnlineBtn = document.querySelector('[data-testid="toggle-online-' + salmaId + '"]');
+      const profilesRaw = JSON.parse(localStorage.getItem('paper-land-egypt:profiles:v1') || '{}');
+      return {
+        salmaId,
+        firstId,
+        profileCount: Array.isArray(profilesRaw.profiles) ? profilesRaw.profiles.length : 0,
+        salmaOnlinePressed: salmaOnlineBtn?.getAttribute('aria-pressed'),
+        salmaActiveBadge: Boolean(document.querySelector('[data-testid="active-profile-badge-' + salmaId + '"]')),
+        hasIsolatedProgressKey: Boolean(localStorage.getItem('paper-land-egypt:progress:v2:' + salmaId)),
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+      };
+    })()`);
+    const shotProfileDesktopPath = path.join(OUT_DIR, 'phase5a-profile-modal-desktop.png');
+    fs.writeFileSync(
+      shotProfileDesktopPath,
+      Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+    );
+
+    // Switch to بطل 1 cleanly & verify isolated progress
+    await cdp.eval(`document.querySelector('[data-testid="switch-profile-${profileModalDesktopCheck.firstId}"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="active-profile-badge-${profileModalDesktopCheck.firstId}"]'))`,
+      'Switched back to بطل 1 cleanly',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="close-profile-modal-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `!document.querySelector('[data-testid="profile-modal"]')`,
+      'ProfileModal closed',
+    );
+
+    // Open LeaderboardModal offline on desktop (local tab + offline-safe daily/global tabs)
+    await cdp.eval(`document.querySelector('[data-testid="leaderboard-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="leaderboard-local-panel"]'))`,
+      'LeaderboardModal opened on local tab',
+    );
+    const leaderboardDesktopCheck = await cdp.eval(`(() => {
+      return {
+        hasActiveSummary: Boolean(document.querySelector('[data-testid="leaderboard-active-summary"]')),
+        localRowCount: document.querySelectorAll('[data-testid^="leaderboard-row-"]').length,
+        hasHkLogoInLeaderboard: document.querySelectorAll('[data-testid="hk-games-logo"]').length >= 2,
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+      };
+    })()`);
+    const shotLeaderboardDesktopPath = path.join(OUT_DIR, 'phase5a-leaderboard-desktop.png');
+    fs.writeFileSync(
+      shotLeaderboardDesktopPath,
+      Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+    );
+    await cdp.eval(`document.querySelector('[data-testid="leaderboard-tab-daily"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="leaderboard-daily-panel"]'))`,
+      'Leaderboard daily tab opened offline safely',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="leaderboard-tab-global"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="leaderboard-global-panel"]'))`,
+      'Leaderboard global tab opened offline safely',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="leaderboard-tab-local"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="leaderboard-local-panel"]'))`,
+      'Returned to Leaderboard local tab',
+    );
+
+    // Check 360x740 mobile Atlas header + Leaderboard + Profile modal overflow while offline
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360,
+      height: 740,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await sleep(220);
+    const leaderboardMobileCheck = await cdp.eval(`(() => ({
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+    }))()`);
+    const shotLeaderboardMobilePath = path.join(OUT_DIR, 'phase5a-leaderboard-mobile.png');
+    fs.writeFileSync(
+      shotLeaderboardMobilePath,
+      Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+    );
+    await cdp.eval(`document.querySelector('[data-testid="close-leaderboard-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `!document.querySelector('[data-testid="leaderboard-modal"]')`,
+      'LeaderboardModal closed on mobile',
+    );
+    await sleep(160);
+    const atlasMobilePhase5aCheck = await cdp.eval(`(() => ({
+      hasHkLogo: Boolean(document.querySelector('[data-testid="hk-games-logo"]')),
+      hasProfileSwitcher: Boolean(document.querySelector('[data-testid="profile-switcher-button"]')),
+      hasLeaderboardBtn: Boolean(document.querySelector('[data-testid="leaderboard-button"]')),
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+    }))()`);
+    const shotAtlasMobilePath = path.join(OUT_DIR, 'phase5a-atlas-mobile.png');
+    fs.writeFileSync(
+      shotAtlasMobilePath,
+      Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'),
+    );
+
+    // Test ParentGate wrong answer rejection + Arabic-Indic digits approval on Profile Delete (restore 1280x800 first)
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await sleep(200);
+    await cdp.eval(`document.querySelector('[data-testid="profile-switcher-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="delete-profile-${profileModalDesktopCheck.salmaId}"]'))`,
+      'Delete button visible for سلمى',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="delete-profile-${profileModalDesktopCheck.salmaId}"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="parent-gate-modal"]'))`,
+      'ParentGateModal opened for profile deletion',
+    );
+    // Wrong answer check
+    await cdp.eval(`(() => {
+      const input = document.querySelector('[data-testid="parent-gate-input"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, '9999');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await cdp.eval(`document.querySelector('[data-testid="parent-gate-submit"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="parent-gate-error"]')) && Boolean(document.querySelector('[data-testid="parent-gate-modal"]'))`,
+      'ParentGate rejected wrong answer and stayed open',
+    );
+    // Correct Arabic-Indic digit answer check
+    const parentGateApprovedCheck = await cdp.eval(`(() => {
+      const eq = document.querySelector('[data-testid="parent-gate-equation"]')?.textContent || '';
+      const m = eq.replace(/\\s+/g, ' ').match(/(\\d+)\\s*×\\s*(\\d+)(?:\\s*\\+\\s*(\\d+))?/);
+      if (!m) throw new Error('Could not parse parent gate equation: ' + eq);
+      const ans = Number(m[1]) * Number(m[2]) + (m[3] ? Number(m[3]) : 0);
+      const arabicDigits = String(ans).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+      const input = document.querySelector('[data-testid="parent-gate-input"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, arabicDigits);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return { eq, ans, arabicDigits };
+    })()`);
+    await cdp.eval(`document.querySelector('[data-testid="parent-gate-submit"]').click()`);
+    await waitForCondition(
+      cdp,
+      `!document.querySelector('[data-testid="parent-gate-modal"]') && !document.querySelector('[data-profile-name="سلمى"]')`,
+      'ParentGate accepted Arabic-Indic digits and deleted سلمى',
+    );
+    await cdp.eval(`document.querySelector('[data-testid="close-profile-modal-button"]').click()`);
+    await waitForCondition(
+      cdp,
+      `!document.querySelector('[data-testid="profile-modal"]')`,
+      'ProfileModal closed after delete',
+    );
+
+    // Select القليوبية (EG-16) and check remaining centers badge on card before launch!
     await cdp.eval(`document.querySelector('[data-testid="gov-pill-EG-16"]').click()`);
     await waitForCondition(
       cdp,
       `Boolean(document.querySelector('[data-testid="start-governorate-button"]'))`,
       'Qalyubia card visible offline',
+    );
+    const govCardRemainingText = await cdp.eval(
+      `document.querySelector('[data-testid="gov-card-remaining-count"]')?.textContent?.trim() || ''`,
     );
     await cdp.eval(`document.querySelector('[data-testid="start-governorate-button"]').click()`);
     await waitForCondition(
@@ -440,6 +647,37 @@ async function main() {
       key: 's',
     });
 
+    // Desktop 1P: verify target badge, click المراكز: counter -> popover -> select a center -> closes popover & updates target
+    const desktopInitialTarget = await cdp.eval(
+      `document.querySelector('[data-testid="hud-target-badge"]')?.textContent?.trim() || ''`,
+    );
+    await cdp.eval(`document.querySelector('[data-testid="hud-centers-counter"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="hud-remaining-centers-popover"]'))`,
+      'Desktop remaining centers popover opened',
+    );
+    const desktopPopoverInfo = await cdp.eval(`(() => {
+      const pop = document.querySelector('[data-testid="hud-remaining-centers-popover"]');
+      const items = [...document.querySelectorAll('[data-testid^="remaining-center-"]')];
+      const pick = items[items.length - 1] || items[0];
+      const pickTestId = pick?.getAttribute('data-testid') || '';
+      const pickName = pick?.textContent?.replace(/(محدد|الأقرب)/g, '').trim() || '';
+      return {
+        open: Boolean(pop),
+        itemCount: items.length,
+        pickTestId,
+        pickName,
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+      };
+    })()`);
+    if (desktopPopoverInfo.itemCount <= 0 || !desktopPopoverInfo.pickTestId) {
+      throw new Error('Desktop remaining centers popover had no selectable centers');
+    }
+    await cdp.eval(`document.querySelector('[data-testid="${desktopPopoverInfo.pickTestId}"]').click()`);
+    await sleep(160);
+
     const offlineGameplayCheck = await cdp.eval(`(() => {
       const canvas = document.querySelector('[data-testid="game-canvas"]');
       return {
@@ -450,6 +688,11 @@ async function main() {
         bankedLabel: document.querySelector('[data-testid="hud-banked-label"]')?.textContent?.trim(),
         hasHearts: Boolean(document.querySelector('[data-testid="hud-hearts"]')),
         centersHud: document.querySelector('[data-testid="hud-centers-counter"]')?.textContent?.trim(),
+        govCardRemainingText: ${JSON.stringify(govCardRemainingText)},
+        initialTargetText: ${JSON.stringify(desktopInitialTarget)},
+        focusedTargetText: document.querySelector('[data-testid="hud-target-badge"]')?.textContent?.trim() || '',
+        popoverClosedAfterSelect: !document.querySelector('[data-testid="hud-remaining-centers-popover"]'),
+        desktopPopoverInfo: ${JSON.stringify(desktopPopoverInfo)},
         docOverflow: document.documentElement.scrollWidth > window.innerWidth,
         docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
       };
@@ -459,7 +702,7 @@ async function main() {
     const shotBuf = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(shotOfflinePath, Buffer.from(shotBuf.data, 'base64'));
 
-    // Also verify 360x740 Mobile Offline Touch Steering (ZERO visible joystick element, ZERO hearts, ZERO overflow)
+    // Also verify 360x740 Mobile Offline Touch Steering + Remaining Centers Popover (ZERO joystick, ZERO hearts, ZERO overflow)
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 360,
@@ -478,11 +721,44 @@ async function main() {
       touchPoints: [{ x: 240, y: 470, id: 1 }],
     });
     await sleep(250);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+
+    // Open remaining centers popover on Mobile 360x740, verify layout & select a center
+    await cdp.eval(`document.querySelector('[data-testid="hud-centers-counter"]').click()`);
+    await waitForCondition(
+      cdp,
+      `Boolean(document.querySelector('[data-testid="hud-remaining-centers-popover"]'))`,
+      'Mobile remaining centers popover opened',
+    );
+    const mobilePopoverInfo = await cdp.eval(`(() => {
+      const pop = document.querySelector('[data-testid="hud-remaining-centers-popover"]');
+      const items = [...document.querySelectorAll('[data-testid^="remaining-center-"]')];
+      const pick = items[items.length > 2 ? items.length - 2 : items.length - 1] || items[0];
+      return {
+        open: Boolean(pop),
+        itemCount: items.length,
+        pickTestId: pick?.getAttribute('data-testid') || '',
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        docVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+      };
+    })()`);
+    if (mobilePopoverInfo.itemCount <= 0 || !mobilePopoverInfo.pickTestId) {
+      throw new Error('Mobile remaining centers popover had no selectable centers');
+    }
+    await cdp.eval(`document.querySelector('[data-testid="${mobilePopoverInfo.pickTestId}"]').click()`);
+    await sleep(180);
+
     const offlineMobileCheck = await cdp.eval(`(() => {
       return {
         hasHearts: Boolean(document.querySelector('[data-testid="hud-hearts"]')),
         hasBankedBar: Boolean(document.querySelector('[data-testid="hud-banked-bar"]')),
         bankedLabel: document.querySelector('[data-testid="hud-banked-label"]')?.textContent?.trim(),
+        targetBadgeText: document.querySelector('[data-testid="hud-target-badge"]')?.textContent?.trim() || '',
+        popoverClosedAfterSelect: !document.querySelector('[data-testid="hud-remaining-centers-popover"]'),
+        mobilePopoverInfo: ${JSON.stringify(mobilePopoverInfo)},
         hasJoystickEl: Boolean(document.querySelector('[data-testid*="joystick"]')),
         mouseToggleVisible: Boolean(document.querySelector('[data-testid="hud-mouse-steer-btn"]')),
         docOverflow: document.documentElement.scrollWidth > window.innerWidth,
@@ -492,10 +768,6 @@ async function main() {
     const shotOfflineMobilePath = path.join(OUT_DIR, 'phase4-offline-mobile-360x740.png');
     const shotMobileBuf = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(shotOfflineMobilePath, Buffer.from(shotMobileBuf.data, 'base64'));
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
-    });
 
     const report = {
       manifest: {
@@ -520,6 +792,13 @@ async function main() {
       trueOffline: {
         serverShutDownBeforeReload: true,
         atlas: offlineAtlasCheck,
+        phase5a: {
+          profileModalDesktopCheck,
+          leaderboardDesktopCheck,
+          leaderboardMobileCheck,
+          atlasMobilePhase5aCheck,
+          parentGateApprovedCheck,
+        },
         gameplay: offlineGameplayCheck,
         mobile360x740: offlineMobileCheck,
       },
@@ -530,6 +809,10 @@ async function main() {
       screenshots: {
         desktop: shotOfflinePath,
         mobile: shotOfflineMobilePath,
+        phase5aProfileDesktop: shotProfileDesktopPath,
+        phase5aLeaderboardDesktop: shotLeaderboardDesktopPath,
+        phase5aLeaderboardMobile: shotLeaderboardMobilePath,
+        phase5aAtlasMobile: shotAtlasMobilePath,
       },
     };
 
@@ -549,16 +832,46 @@ async function main() {
     }
     if (
       offlineAtlasCheck.svgGovCount !== 27 ||
+      !offlineAtlasCheck.hasHkLogo ||
       offlineAtlasCheck.docOverflow ||
       offlineAtlasCheck.docVerticalOverflow ||
+      profileModalDesktopCheck.profileCount !== 2 ||
+      profileModalDesktopCheck.salmaOnlinePressed !== 'false' ||
+      !profileModalDesktopCheck.salmaActiveBadge ||
+      !profileModalDesktopCheck.hasIsolatedProgressKey ||
+      profileModalDesktopCheck.docOverflow ||
+      profileModalDesktopCheck.docVerticalOverflow ||
+      !leaderboardDesktopCheck.hasActiveSummary ||
+      leaderboardDesktopCheck.localRowCount !== 2 ||
+      !leaderboardDesktopCheck.hasHkLogoInLeaderboard ||
+      leaderboardDesktopCheck.docOverflow ||
+      leaderboardDesktopCheck.docVerticalOverflow ||
+      leaderboardMobileCheck.docOverflow ||
+      leaderboardMobileCheck.docVerticalOverflow ||
+      !atlasMobilePhase5aCheck.hasHkLogo ||
+      !atlasMobilePhase5aCheck.hasProfileSwitcher ||
+      !atlasMobilePhase5aCheck.hasLeaderboardBtn ||
+      atlasMobilePhase5aCheck.docOverflow ||
+      atlasMobilePhase5aCheck.docVerticalOverflow ||
       offlineGameplayCheck.canvasWidth <= 0 ||
       offlineGameplayCheck.hasHearts ||
       !offlineGameplayCheck.hasBankedBar ||
+      !offlineGameplayCheck.govCardRemainingText.includes('المتبقية') ||
+      !offlineGameplayCheck.initialTargetText ||
+      !offlineGameplayCheck.focusedTargetText.startsWith('الهدف:') ||
+      !offlineGameplayCheck.popoverClosedAfterSelect ||
+      offlineGameplayCheck.desktopPopoverInfo.docOverflow ||
+      offlineGameplayCheck.desktopPopoverInfo.docVerticalOverflow ||
       offlineGameplayCheck.docOverflow ||
       offlineGameplayCheck.docVerticalOverflow ||
       offlineMobileCheck.hasHearts ||
       !offlineMobileCheck.hasBankedBar ||
+      !offlineMobileCheck.targetBadgeText.startsWith('الهدف:') ||
+      !offlineMobileCheck.popoverClosedAfterSelect ||
+      offlineMobileCheck.mobilePopoverInfo.docOverflow ||
+      offlineMobileCheck.mobilePopoverInfo.docVerticalOverflow ||
       offlineMobileCheck.hasJoystickEl ||
+      offlineMobileCheck.mouseToggleVisible ||
       offlineMobileCheck.docOverflow ||
       offlineMobileCheck.docVerticalOverflow
     ) {

@@ -7,6 +7,10 @@ import type {
   GameEvent,
   MatchPhase,
 } from '../core/game/types';
+import {
+  resolveActiveTargetPin,
+  resolveRemainingPins,
+} from '../core/map/wayfinder';
 import { ArenaCanvasRenderer } from '../core/render/renderer';
 import { isTwoPlayerSupported } from '../core/utils/device';
 import EndMatchOverlay, { type EndMatchSummary } from './EndMatchOverlay';
@@ -28,7 +32,9 @@ export interface GameViewProps {
   muted: boolean;
   initialMouseSteering?: boolean;
   isCompletedReplay?: boolean;
+  pwaUpdateAvailable?: boolean;
   session2PTally?: Session2PTally;
+  onApplyPwaUpdate?: () => void;
   onGameEvent?: (event: GameEvent) => void;
   onBankAttempt?: (payload: BankAttemptPayload) => void;
   onReplayAttemptEnd?: (payload: {
@@ -40,6 +46,7 @@ export interface GameViewProps {
   onRematch: () => void;
   onExit: () => void;
   onToggleMute: () => void;
+  onOpenLeaderboard?: () => void;
 }
 
 const HUD_THROTTLE_MS = 100; // Max 10Hz React HUD updates
@@ -66,7 +73,11 @@ function isEditableElement(el: Element | null): boolean {
   );
 }
 
-function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
+function buildHudSnapshot(
+  engine: GameEngine,
+  config: GameConfig,
+  focusedPinId: string | null,
+): HudSnapshot {
   const snap = engine.getSnapshot();
   const entities = snap.entities;
   const sorted = [...entities]
@@ -79,6 +90,24 @@ function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
     p1Entity.alive
       ? p1Entity.attemptPercent
       : (snap.preDeathAttemptPercent ?? 0);
+
+  const remaining = resolveRemainingPins(
+    config.arenaMask.pins,
+    p1Entity.conqueredPinIds,
+  );
+  const remainingSorted = [...remaining].sort((a, b) => {
+    const da = (a.worldX - p1Entity.x) ** 2 + (a.worldY - p1Entity.y) ** 2;
+    const db = (b.worldX - p1Entity.x) ** 2 + (b.worldY - p1Entity.y) ** 2;
+    return da - db;
+  });
+
+  const targetRes = resolveActiveTargetPin({
+    pins: config.arenaMask.pins,
+    conqueredPinIds: p1Entity.conqueredPinIds,
+    focusedPinId,
+    playerX: p1Entity.x,
+    playerY: p1Entity.y,
+  });
 
   return {
     phase: snap.phase,
@@ -116,6 +145,18 @@ function buildHudSnapshot(engine: GameEngine, config: GameConfig): HudSnapshot {
           attemptPercent: p2Entity.attemptPercent,
           conqueredCount: p2Entity.conqueredPinIds.length,
           alive: p2Entity.alive,
+        }
+      : null,
+    remainingPins: remainingSorted.map((pin) => ({
+      id: pin.id,
+      nameAr: pin.nameAr,
+      isCapital: pin.isCapital,
+    })),
+    activeTargetPin: targetRes.targetPin
+      ? {
+          id: targetRes.targetPin.id,
+          nameAr: targetRes.targetPin.nameAr,
+          isFocused: targetRes.isFocused,
         }
       : null,
   };
@@ -186,7 +227,9 @@ export default function GameView({
   muted,
   initialMouseSteering,
   isCompletedReplay = false,
+  pwaUpdateAvailable = false,
   session2PTally,
+  onApplyPwaUpdate,
   onGameEvent,
   onBankAttempt,
   onReplayAttemptEnd,
@@ -195,6 +238,7 @@ export default function GameView({
   onRematch,
   onExit,
   onToggleMute,
+  onOpenLeaderboard,
 }: GameViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -229,21 +273,26 @@ export default function GameView({
   const onReplayAttemptEndRef = useRef(onReplayAttemptEnd);
   const onMatchEndRef = useRef(onMatchEnd);
   const onToggleMuteRef = useRef(onToggleMute);
+  const onApplyPwaUpdateRef = useRef(onApplyPwaUpdate);
   const isCompletedReplayRef = useRef(isCompletedReplay);
   onGameEventRef.current = onGameEvent;
   onBankAttemptRef.current = onBankAttempt;
   onReplayAttemptEndRef.current = onReplayAttemptEnd;
   onMatchEndRef.current = onMatchEnd;
   onToggleMuteRef.current = onToggleMute;
+  onApplyPwaUpdateRef.current = onApplyPwaUpdate;
   isCompletedReplayRef.current = isCompletedReplay;
 
   const toastSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const focusedPinIdRef = useRef<string | null>(null);
 
   // Lightweight throttled HUD state (<= 10Hz) + UI toggles
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [endSummary, setEndSummary] = useState<EndMatchSummary | null>(null);
   const [toast, setToast] = useState<HudToast | null>(null);
+  const [focusedPinId, setFocusedPinId] = useState<string | null>(null);
+  focusedPinIdRef.current = focusedPinId;
   const [mouseSteeringEnabled, setMouseSteeringEnabled] = useState<boolean>(
     () => defaultMouseSteer,
   );
@@ -394,6 +443,20 @@ export default function GameView({
     }
   }, [config.mode]);
 
+  const handleSelectTargetPin = useCallback(
+    (pinId: string) => {
+      playUiTap();
+      focusedPinIdRef.current = pinId;
+      setFocusedPinId(pinId);
+      rendererRef.current?.setFocusedPinId(1, pinId);
+      const engine = engineRef.current;
+      if (engine) {
+        setHud(buildHudSnapshot(engine, config, pinId));
+      }
+    },
+    [config],
+  );
+
   const handleTogglePause = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -401,10 +464,10 @@ export default function GameView({
     if (phase === 'PLAYING') {
       engine.pause();
       clearAllHeldInputs();
-      setHud(buildHudSnapshot(engine, config));
+      setHud(buildHudSnapshot(engine, config, focusedPinIdRef.current));
     } else if (phase === 'PAUSED') {
       engine.resume();
-      setHud(buildHudSnapshot(engine, config));
+      setHud(buildHudSnapshot(engine, config, focusedPinIdRef.current));
     }
   }, [clearAllHeldInputs, config]);
 
@@ -414,11 +477,14 @@ export default function GameView({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    // Reset per-attempt single-bank guard cleanly for every new attempt/rematch
+    // Reset per-attempt single-bank guard & target pin focus for every new attempt/rematch
     attemptBankedRef.current = false;
+    focusedPinIdRef.current = null;
+    setFocusedPinId(null);
 
     const engine = createEngine(config);
     const renderer = new ArenaCanvasRenderer(canvas, config.arenaMask, config.mode);
+    renderer.setFocusedPinId(1, null);
     engineRef.current = engine;
     rendererRef.current = renderer;
 
@@ -447,7 +513,7 @@ export default function GameView({
 
     setEndSummary(null);
     setToast(null);
-    setHud(buildHudSnapshot(engine, config));
+    setHud(buildHudSnapshot(engine, config, null));
 
     let rafId = 0;
     let lastFrameTs = performance.now();
@@ -499,6 +565,11 @@ export default function GameView({
 
           if (ev.type === 'PIN_CONQUERED') {
             forceHudFlush = true;
+            if (ev.entityId === 1 && focusedPinIdRef.current === ev.pinId) {
+              focusedPinIdRef.current = null;
+              setFocusedPinId(null);
+              renderer.setFocusedPinId(1, null);
+            }
             const prefix =
               config.arenaMask.metadata.mode === 'full_egypt'
                 ? 'محافظة'
@@ -552,11 +623,21 @@ export default function GameView({
         }
       }
 
+      renderer.setFocusedPinId(1, focusedPinIdRef.current);
       renderer.render(engine, dtSec);
 
       if (forceHudFlush || now - lastHudFlushTs >= HUD_THROTTLE_MS) {
         lastHudFlushTs = now;
-        setHud(buildHudSnapshot(engine, config));
+        const p1Now = engine.getHuman(1);
+        if (
+          focusedPinIdRef.current &&
+          p1Now?.conqueredPinIds.includes(focusedPinIdRef.current)
+        ) {
+          focusedPinIdRef.current = null;
+          setFocusedPinId(null);
+          renderer.setFocusedPinId(1, null);
+        }
+        setHud(buildHudSnapshot(engine, config, focusedPinIdRef.current));
       }
 
       rafId = window.requestAnimationFrame(frame);
@@ -656,7 +737,7 @@ export default function GameView({
       const engine = engineRef.current;
       if (document.hidden && engine && engine.getPhase() === 'PLAYING') {
         engine.pause();
-        setHud(buildHudSnapshot(engine, config));
+        setHud(buildHudSnapshot(engine, config, focusedPinIdRef.current));
       }
     };
 
@@ -801,6 +882,12 @@ export default function GameView({
     onRematch();
   }, [clearAllHeldInputs, onRematch]);
 
+  const handleApplyPwaUpdateClick = useCallback(() => {
+    bankCurrentAttemptOnce('exit');
+    clearAllHeldInputs();
+    onApplyPwaUpdateRef.current?.();
+  }, [bankCurrentAttemptOnce, clearAllHeldInputs]);
+
   return (
     <div
       ref={containerRef}
@@ -826,7 +913,10 @@ export default function GameView({
           muted={muted}
           mouseSteeringEnabled={mouseSteeringEnabled}
           showMouseSteerToggle={showMouseSteerToggle}
+          pwaUpdateAvailable={pwaUpdateAvailable}
           session2PTally={session2PTally}
+          onSelectTargetPin={handleSelectTargetPin}
+          onApplyPwaUpdate={handleApplyPwaUpdateClick}
           onTogglePause={handleTogglePause}
           onToggleMute={onToggleMute}
           onToggleMouseSteering={handleToggleMouseSteering}
@@ -840,6 +930,7 @@ export default function GameView({
           session2PTally={session2PTally}
           onRematch={handleRematchClick}
           onExit={handleExitClick}
+          onOpenLeaderboard={onOpenLeaderboard}
         />
       )}
     </div>
