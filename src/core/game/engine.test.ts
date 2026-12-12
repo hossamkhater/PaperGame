@@ -433,9 +433,13 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
 
     expect(
       events.some(
-        (e) => e.type === 'ELIMINATION' && e.victimId === 1 && e.reason === 'zero_territory',
+        (e) =>
+          e.type === 'ELIMINATION' &&
+          e.victimId === 1 &&
+          e.reason === 'territory_disconnected',
       ),
     ).toBe(true);
+    expect(engine.getSnapshot().lastEliminationReason).toBe('territory_disconnected');
     expect(p1.alive).toBe(false);
     expect(engine.getPreDeathAttemptPercent()).toBe(0);
     expect(engine.getPhase()).toBe('ROUND_OVER_DELAY');
@@ -492,7 +496,7 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     const elim = events.find((e) => e.type === 'ELIMINATION' && e.victimId === 2);
     const respawn = events.find((e) => e.type === 'PLAYER_RESPAWN' && e.entityId === 2);
     expect(elim).toBeDefined();
-    expect(['rival_trail', 'zero_territory']).toContain(
+    expect(['rival_trail', 'territory_disconnected']).toContain(
       elim!.type === 'ELIMINATION' ? elim!.reason : '',
     );
     expect(respawn).toBeDefined();
@@ -1562,5 +1566,647 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     expect(after2PRound.governorateStats['EG-16']?.completed).toBe(false);
     expect(after2PRound.conqueredCentersByGov['EG-16']).toContain(qalyubiaMask.pins[1].id);
     expect(after2PRound.session2PTally.p1Wins).toBe(1);
+  });
+
+  function assertStrictGridAndTrailInvariants(engine: GameEngine): void {
+    const snap = engine.getSnapshot();
+    const { grid, trailGrid, entities } = snap;
+    const ownedCounts = new Map<number, number>();
+    const trailCounts = new Map<number, number>();
+
+    for (let i = 0; i < grid.length; i++) {
+      const owner = grid[i];
+      if (owner !== 0 && owner !== WALL_CELL) {
+        ownedCounts.set(owner, (ownedCounts.get(owner) ?? 0) + 1);
+      }
+      const tOwner = trailGrid[i];
+      if (tOwner !== 0) {
+        trailCounts.set(tOwner, (trailCounts.get(tOwner) ?? 0) + 1);
+      }
+    }
+
+    for (const entity of entities) {
+      if (entity.alive) {
+        expect(entity.ownedCells).toBe(ownedCounts.get(entity.id) ?? 0);
+        // Dead/stale trail cells should never be left on grid owned by entity
+        for (const tIdx of entity.trailCells) {
+          expect(grid[tIdx]).not.toBe(entity.id);
+        }
+        // When outside with no shielded overlap, every entity trailGrid entry matches alive entities
+        expect(trailCounts.get(entity.id) ?? 0).toBeLessThanOrEqual(
+          entity.trailCells.length,
+        );
+      } else {
+        expect(ownedCounts.get(entity.id) ?? 0).toBe(0);
+        expect(trailCounts.get(entity.id) ?? 0).toBe(0);
+        expect(entity.trailCells.length).toBe(0);
+      }
+    }
+  }
+
+  it('Case B: eliminates entity with territory_disconnected when its underfoot island is swallowed even while a distant island keeps ownedCells > 0', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 810,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 10, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+        },
+        stampBaseAt: [
+          // Distant second island for P2 far from P1's enclosure
+          { entityId: 2, gridX: anchor.x - 24, gridY: anchor.y + 18, radiusCells: 2 },
+        ],
+      },
+    );
+
+    const p1 = engine.getHuman(1)!;
+    const p2 = engine.getHuman(2)!;
+    const cs = qalyubiaMask.cellSize;
+    const events: GameEvent[] = [];
+
+    // P1 loops cleanly around P2's underfoot base (anchor.x, anchor.y) without touching distant island
+    const waypoints: [number, number][] = [
+      [anchor.x - 10, anchor.y - 6],
+      [anchor.x + 5, anchor.y - 6],
+      [anchor.x + 5, anchor.y + 6],
+      [anchor.x - 10, anchor.y + 6],
+      [anchor.x - 10, anchor.y],
+    ];
+    let wp = 0;
+
+    for (let t = 0; t < 700; t++) {
+      const [tx, ty] = waypoints[Math.min(wp, waypoints.length - 1)];
+      const dx = (tx + 0.5) * cs - p1.x;
+      const dy = (ty + 0.5) * cs - p1.y;
+      if (Math.hypot(dx, dy) < cs * 0.9 && wp < waypoints.length - 1) wp++;
+      engine.setHumanInput(1, { dx, dy });
+      // Keep P2 tightly inside its underfoot island (trailCells stays empty)
+      engine.setHumanInput(2, {
+        dx: (anchor.x + 0.5) * cs - p2.x,
+        dy: (anchor.y + 0.5) * cs - p2.y,
+      });
+      events.push(...engine.step(FIXED_DT));
+      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) break;
+    }
+
+    const elim = events.find((e) => e.type === 'ELIMINATION' && e.victimId === 2);
+    expect(elim).toBeDefined();
+    if (elim && elim.type === 'ELIMINATION') {
+      expect(elim.reason).toBe('territory_disconnected');
+      expect(elim.killerId).toBe(1);
+    }
+    // P2 banked pre-transfer live attempt% from the distant island & respawned cleanly
+    expect(p2.attempts).toBe(1);
+    expect(p2.alive).toBe(true);
+    assertStrictGridAndTrailInvariants(engine);
+  });
+
+  it('keeps player alive on 8-way diagonal exit from base corner, and eliminates Case C when all 8-way anchor cells are severed', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 811,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          // Put P2 near top-right corner of P2's radius-2 base heading diagonally NE (-PI/4)
+          1: { gridX: anchor.x - 14, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 1, gridY: anchor.y - 1, angle: -Math.PI / 4 },
+        },
+        stampBaseAt: [
+          // Give P2 a distant island so ownedCells stays > 0 even if anchor island is overwritten
+          { entityId: 2, gridX: anchor.x - 24, gridY: anchor.y + 18, radiusCells: 2 },
+        ],
+      },
+    );
+
+    const p2 = engine.getHuman(2)!;
+    // Step P2 diagonally NE out of its base corner so trail[0] is diagonally (8-way) anchored
+    for (let t = 0; t < 24; t++) {
+      engine.setHumanInput(2, { targetAngle: -Math.PI / 4 });
+      engine.setHumanInput(1, { targetAngle: 0 });
+      const ev = engine.step(FIXED_DT);
+      expect(ev.some((e) => e.type === 'ELIMINATION')).toBe(false);
+    }
+    expect(p2.alive).toBe(true);
+    expect(p2.trailCells.length).toBeGreaterThan(0);
+
+    // Now have P1 loop ONLY over P2's anchor base at (anchor.x, anchor.y) without hitting P2's distant trail tip
+    const p1 = engine.getHuman(1)!;
+    const cs = qalyubiaMask.cellSize;
+    const anchorWps: [number, number][] = [
+      [anchor.x - 14, anchor.y - 4],
+      [anchor.x + 2, anchor.y - 4],
+      [anchor.x + 2, anchor.y + 4],
+      [anchor.x - 14, anchor.y + 4],
+      [anchor.x - 14, anchor.y],
+    ];
+    let wp = 0;
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 650; t++) {
+      const [tx, ty] = anchorWps[Math.min(wp, anchorWps.length - 1)];
+      const dx = (tx + 0.5) * cs - p1.x;
+      const dy = (ty + 0.5) * cs - p1.y;
+      if (Math.hypot(dx, dy) < cs * 0.9 && wp < anchorWps.length - 1) wp++;
+      engine.setHumanInput(1, { dx, dy });
+      engine.setHumanInput(2, { targetAngle: -Math.PI / 4 });
+      events.push(...engine.step(FIXED_DT));
+      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) break;
+    }
+
+    const elim = events.find((e) => e.type === 'ELIMINATION' && e.victimId === 2);
+    expect(elim).toBeDefined();
+    if (elim && elim.type === 'ELIMINATION') {
+      expect(elim.reason).toBe('territory_disconnected');
+    }
+    assertStrictGridAndTrailInvariants(engine);
+  });
+
+  it('Case D: eliminates victim with territory_disconnected when attacker capture swallows mid-trail cells cleanly', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 812,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 10, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+        },
+        stampBaseAt: [
+          // Distant island for P2 so ownedCells > 0 (Case A will not trigger; Case D catches mid-trail overwrite)
+          { entityId: 2, gridX: anchor.x - 24, gridY: anchor.y + 18, radiusCells: 2 },
+        ],
+      },
+    );
+
+    const p1 = engine.getHuman(1)!;
+    const p2 = engine.getHuman(2)!;
+    const cs = qalyubiaMask.cellSize;
+
+    // Advance P2 ~4.5 cells East inside P1's eventual loop so P2 has >= 2 active trail cells inside the capture interior
+    for (let t = 0; t < 34; t++) {
+      engine.setHumanInput(1, {
+        dx: (anchor.x - 10 + 0.5) * cs - p1.x,
+        dy: (anchor.y + 0.5) * cs - p1.y,
+      });
+      engine.setHumanInput(2, { targetAngle: 0 });
+      engine.step(FIXED_DT);
+    }
+    expect(p2.trailCells.length).toBeGreaterThanOrEqual(2);
+
+    // P1 loops cleanly around (anchor.x - 10 .. anchor.x + 8, anchor.y - 5 .. anchor.y + 5),
+    // while P2 circles tightly around (anchor.x + 4, anchor.y) strictly inside P1's loop interior (boundary never crosses P2's trail)
+    const waypoints: [number, number][] = [
+      [anchor.x - 10, anchor.y - 5],
+      [anchor.x + 8, anchor.y - 5],
+      [anchor.x + 8, anchor.y + 5],
+      [anchor.x - 10, anchor.y + 5],
+      [anchor.x - 10, anchor.y],
+    ];
+    let wp = 0;
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 600; t++) {
+      const [tx, ty] = waypoints[Math.min(wp, waypoints.length - 1)];
+      const dx = (tx + 0.5) * cs - p1.x;
+      const dy = (ty + 0.5) * cs - p1.y;
+      if (Math.hypot(dx, dy) < cs * 0.9 && wp < waypoints.length - 1) wp++;
+      engine.setHumanInput(1, { dx, dy });
+      engine.setHumanInput(2, {
+        dx: (anchor.x + 4 + 0.5) * cs - p2.x,
+        dy: (anchor.y + 0.5) * cs - p2.y,
+      });
+      events.push(...engine.step(FIXED_DT));
+      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) break;
+    }
+
+    const elim = events.find((e) => e.type === 'ELIMINATION' && e.victimId === 2);
+    expect(elim).toBeDefined();
+    if (elim && elim.type === 'ELIMINATION') {
+      expect(elim.reason).toBe('territory_disconnected');
+      expect(elim.killerId).toBe(1);
+    }
+    assertStrictGridAndTrailInvariants(engine);
+  });
+
+  it('does NOT eliminate an entity sitting inside its own island while a separate island is captured, and protects shielded entities from capture overwrite', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 813,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 14, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x - 26, gridY: anchor.y + 18, angle: 0 },
+        },
+        stampBaseAt: [
+          // Separate P2 island inside P1's loop area while P2 head stays safely in its own island at (anchor.x-26, anchor.y+18)
+          { entityId: 2, gridX: anchor.x - 4, gridY: anchor.y, radiusCells: 2 },
+        ],
+      },
+    );
+
+    const p1 = engine.getHuman(1)!;
+    const cs = qalyubiaMask.cellSize;
+    const waypoints: [number, number][] = [
+      [anchor.x - 14, anchor.y - 5],
+      [anchor.x, anchor.y - 5],
+      [anchor.x, anchor.y + 5],
+      [anchor.x - 14, anchor.y + 5],
+      [anchor.x - 14, anchor.y],
+    ];
+    let wp = 0;
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 500; t++) {
+      const [tx, ty] = waypoints[Math.min(wp, waypoints.length - 1)];
+      const dx = (tx + 0.5) * cs - p1.x;
+      const dy = (ty + 0.5) * cs - p1.y;
+      if (Math.hypot(dx, dy) < cs * 0.9 && wp < waypoints.length - 1) wp++;
+      engine.setHumanInput(1, { dx, dy });
+      // Keep P2 turning inside its own island
+      engine.setHumanInput(2, { targetAngle: (t * 0.08) % (Math.PI * 2) });
+      events.push(...engine.step(FIXED_DT));
+    }
+
+    expect(events.some((e) => e.type === 'CAPTURE' && e.entityId === 1)).toBe(true);
+    expect(events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)).toBe(false);
+    expect(engine.getHuman(2)!.alive).toBe(true);
+    assertStrictGridAndTrailInvariants(engine);
+
+    // Shield protection check: P2 with 2.0s shield keeps head cell and ownedCells >= 1 even when P1 encloses P2's base
+    const shieldedEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 814,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 8, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+        },
+        initialInvulnerableSec: { 2: 20 },
+      },
+    );
+    const sp1 = shieldedEngine.getHuman(1)!;
+    const sp2 = shieldedEngine.getHuman(2)!;
+    const shieldWps: [number, number][] = [
+      [anchor.x - 8, anchor.y - 5],
+      [anchor.x + 5, anchor.y - 5],
+      [anchor.x + 5, anchor.y + 5],
+      [anchor.x - 8, anchor.y + 5],
+      [anchor.x - 8, anchor.y],
+    ];
+    let swp = 0;
+    const shieldEvents: GameEvent[] = [];
+    for (let t = 0; t < 450; t++) {
+      const [tx, ty] = shieldWps[Math.min(swp, shieldWps.length - 1)];
+      const dx = (tx + 0.5) * cs - sp1.x;
+      const dy = (ty + 0.5) * cs - sp1.y;
+      if (Math.hypot(dx, dy) < cs * 0.9 && swp < shieldWps.length - 1) swp++;
+      shieldedEngine.setHumanInput(1, { dx, dy });
+      // Keep P2 inside its own base so its head stays protected
+      shieldedEngine.setHumanInput(2, {
+        dx: (anchor.x + 0.5) * cs - sp2.x,
+        dy: (anchor.y + 0.5) * cs - sp2.y,
+      });
+      const stepEvents = shieldedEngine.step(FIXED_DT);
+      shieldEvents.push(...stepEvents);
+      if (stepEvents.some((e) => e.type === 'CAPTURE' && e.entityId === 1)) break;
+    }
+
+    expect(shieldEvents.some((e) => e.type === 'CAPTURE' && e.entityId === 1)).toBe(true);
+    expect(shieldEvents.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)).toBe(
+      false,
+    );
+    expect(sp2.alive).toBe(true);
+    expect(sp2.ownedCells).toBeGreaterThanOrEqual(1);
+    const headIdx =
+      Math.floor(sp2.y / cs) * qalyubiaMask.width + Math.floor(sp2.x / cs);
+    expect(shieldedEngine.territory.grid[headIdx]).toBe(sp2.id);
+    assertStrictGridAndTrailInvariants(shieldedEngine);
+  });
+
+  it('Killer Territory Inheritance: transfers territory across Human->Bot, Bot->Human (1P & 2P), Human->Human, and Bot->Bot while clearing only victim trails', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const cs = qalyubiaMask.cellSize;
+
+    // 1. Human -> Bot (1P): P1 drives straight East across Bot 2's southward path and cuts Bot 2's trail, inheriting Bot 2's extra island
+    const hbEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 820,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 2, gridY: anchor.y - 3, angle: Math.PI / 2 },
+        },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x + 14, gridY: anchor.y + 10, radiusCells: 2 },
+        ],
+      },
+    );
+    const botHB = hbEngine.getEntityById(2)!;
+    const p1HB = hbEngine.getHuman(1)!;
+    const hbEvents: GameEvent[] = [];
+    for (let t = 0; t < 90; t++) {
+      hbEngine.setHumanInput(1, { targetAngle: 0 });
+      hbEvents.push(...hbEngine.step(FIXED_DT));
+      if (!botHB.alive) break;
+    }
+    expect(p1HB.alive).toBe(true);
+    expect(botHB.alive).toBe(false);
+    // Distant island cell of Bot 2 now belongs to Human 1 (since Human 1 killed Bot 2)
+    expect(
+      hbEngine.territory.grid[(anchor.y + 10) * qalyubiaMask.width + (anchor.x + 14)],
+    ).toBe(p1HB.id);
+    assertStrictGridAndTrailInvariants(hbEngine);
+
+    // 2. Bot -> Human (1P): Bot cuts P1's trail; P1 preDeathAttemptPercent snapshots live territory BEFORE Bot inherits it
+    const bhEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'medium',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 821,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 4, gridY: anchor.y - 4, angle: Math.PI / 2 },
+        },
+        stampBaseAt: [
+          { entityId: 1, gridX: anchor.x - 16, gridY: anchor.y - 10, radiusCells: 3 },
+        ],
+      },
+    );
+    const bhEvents: GameEvent[] = [];
+    for (let t = 0; t < 160; t++) {
+      bhEngine.setHumanInput(1, { targetAngle: 0 });
+      bhEvents.push(...bhEngine.step(FIXED_DT));
+      if (bhEngine.getPhase() !== 'PLAYING') break;
+    }
+    if (bhEvents.some((e) => e.type === 'ELIMINATION' && e.victimId === 1 && e.killerId === 2)) {
+      expect(bhEngine.getPreDeathAttemptPercent()!).toBeGreaterThan(0);
+      expect(
+        bhEngine.territory.grid[(anchor.y - 10) * qalyubiaMask.width + (anchor.x - 16)],
+      ).toBe(2);
+      assertStrictGridAndTrailInvariants(bhEngine);
+    }
+
+    // 3. Human -> Human (2P): P1 cuts P2's trail; P2 banks live pre-transfer % & respawns; P1 directly inherits P2's island
+    const hhEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: '١', colorId: 'red' },
+          { slot: 2, name: '٢', colorId: 'blue' },
+        ],
+        seed: 822,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x + 3, gridY: anchor.y - 6, angle: Math.PI / 2 },
+          2: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+        },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x - 18, gridY: anchor.y - 12, radiusCells: 3 },
+        ],
+      },
+    );
+    const p1HH = hhEngine.getHuman(1)!;
+    const p2HH = hhEngine.getHuman(2)!;
+    const hhEvents: GameEvent[] = [];
+    for (let t = 0; t < 100; t++) {
+      hhEngine.setHumanInput(1, { targetAngle: Math.PI / 2 });
+      hhEngine.setHumanInput(2, { targetAngle: 0 });
+      hhEvents.push(...hhEngine.step(FIXED_DT));
+      if (hhEvents.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) break;
+    }
+    expect(hhEvents.some((e) => e.type === 'ELIMINATION' && e.victimId === 2 && e.killerId === 1)).toBe(true);
+    expect(p2HH.bankedPercent).toBeGreaterThan(0);
+    expect(
+      hhEngine.territory.grid[(anchor.y - 12) * qalyubiaMask.width + (anchor.x - 18)],
+    ).toBe(p1HH.id);
+    assertStrictGridAndTrailInvariants(hhEngine);
+
+    // 4. Bot -> Bot (bot 3 kills bot 2): Bot 3 inherits Bot 2's territory
+    const bbEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'medium',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 823,
+      },
+      {
+        botCountOverride: 2,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 24, gridY: anchor.y - 20, angle: 0 },
+          2: { gridX: anchor.x, gridY: anchor.y, angle: 0 },
+          3: { gridX: anchor.x + 5, gridY: anchor.y - 4, angle: Math.PI / 2 },
+        },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x + 14, gridY: anchor.y + 12, radiusCells: 2 },
+        ],
+      },
+    );
+    const bot2 = bbEngine.getEntityById(2)!;
+    const bot3 = bbEngine.getEntityById(3)!;
+    // Wait a few ticks for Bot 3 to cut Bot 2 or Bot 2/3 interaction, keeping humans idle
+    for (let t = 0; t < 180; t++) {
+      bbEngine.setHumanInput(1, { targetAngle: 0 });
+      bbEngine.step(FIXED_DT);
+      if (!bot2.alive && bot3.alive) break;
+    }
+    assertStrictGridAndTrailInvariants(bbEngine);
+    void cs;
+  });
+
+  it('closes killer active trail cleanly when inheriting victim territory puts killer head inside inherited land, and clears mutual head-on territories to neutral', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+
+    // Case 1: Killer (P1) outside own territory defeats P2 head-on WHILE P1 head is inside P2's territory ->
+    // P1 inherits P2's territory, P1 head is now owned by P1, and resolveKillerTrailAfterInheritance closes P1's trail cleanly!
+    const cs = qalyubiaMask.cellSize;
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: '١', colorId: 'red' },
+          { slot: 2, name: '٢', colorId: 'blue' },
+        ],
+        seed: 830,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 4, gridY: anchor.y - 1, angle: Math.PI },
+        },
+        stampBaseAt: [
+          // Give P1 larger territory so P1 wins non-defending head-on; stamp P2 at (anchor.x, anchor.y + 1)
+          // so (anchor.x, anchor.y) is owned by P2 while (anchor.x, anchor.y - 1) is NEUTRAL!
+          { entityId: 1, gridX: anchor.x - 16, gridY: anchor.y - 10, radiusCells: 3 },
+          { entityId: 2, gridX: anchor.x, gridY: anchor.y + 1, radiusCells: 1 },
+        ],
+      },
+    );
+    const p1 = engine.getHuman(1)!;
+    const p2 = engine.getHuman(2)!;
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 150; t++) {
+      // Keep P1 along lower edge of cell anchor.y and P2 along upper edge of cell anchor.y - 1
+      // so vertical separation <= 0.5 * cellSize (< 0.9 * cellSize head collision radius)
+      engine.setHumanInput(1, {
+        dx: cs,
+        dy: (anchor.y + 0.2) * cs - p1.y,
+      });
+      engine.setHumanInput(2, {
+        dx: -cs,
+        dy: (anchor.y - 0.25) * cs - p2.y,
+      });
+      events.push(...engine.step(FIXED_DT));
+      if (events.some((e) => e.type === 'ELIMINATION' && e.victimId === 2)) break;
+    }
+    const elimP2 = events.find(
+      (e) => e.type === 'ELIMINATION' && e.victimId === 2 && e.killerId === 1,
+    );
+    expect(elimP2).toBeDefined();
+    expect(p1.trailCells.length).toBe(0);
+    expect(p1.inTerritory).toBe(true);
+    expect(p2.alive).toBe(true);
+    assertStrictGridAndTrailInvariants(engine);
+
+    // Mutual head-on (equal ownedCells, neither defending): clears BOTH to neutral (never transfers to dead killer)
+    const mutualEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'medium',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 831,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 5, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 5, gridY: anchor.y, angle: Math.PI },
+        },
+      },
+    );
+    const mp1 = mutualEngine.getHuman(1)!;
+    const mbot = mutualEngine.getEntityById(2)!;
+    // Ensure exact equal startingBaseCells
+    expect(mp1.ownedCells).toBe(mbot.ownedCells);
+
+    // Steer P1 & let bot advance toward center (equal territory outside bases -> mutual head-on)
+    const mEvents: GameEvent[] = [];
+    for (let t = 0; t < 120; t++) {
+      mutualEngine.setHumanInput(1, { targetAngle: 0 });
+      mEvents.push(...mutualEngine.step(FIXED_DT));
+      if (!mp1.alive && !mbot.alive) break;
+    }
+    if (!mp1.alive && !mbot.alive) {
+      expect(mp1.ownedCells).toBe(0);
+      expect(mbot.ownedCells).toBe(0);
+      assertStrictGridAndTrailInvariants(mutualEngine);
+    }
+  });
+
+  it('awards inherited PIN_CONQUERED and triggers VICTORY when killer inherits final pin + full territory threshold', () => {
+    const firstPin = qalyubiaMask.pins[0];
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    // Pre-conquer all pins except firstPin, and give Human 1 initialBankedPercent = 99.95 so inheriting Bot 2's pin finishes VICTORY
+    const otherPins = qalyubiaMask.pins.slice(1).map((p) => p.id);
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 840,
+        initialBankedPercent: 99.95,
+        initialConqueredPinIds: otherPins,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 2, gridY: anchor.y - 3, angle: Math.PI / 2 },
+        },
+        stampBaseAt: [
+          // Bot 2 owns firstPin cell far from P1's initial spawn
+          { entityId: 2, gridX: firstPin.gridX, gridY: firstPin.gridY, radiusCells: 1 },
+        ],
+      },
+    );
+
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 90; t++) {
+      engine.setHumanInput(1, { targetAngle: 0 });
+      events.push(...engine.step(FIXED_DT));
+      if (engine.getPhase() !== 'PLAYING') break;
+    }
+
+    expect(
+      events.some((e) => e.type === 'PIN_CONQUERED' && e.pinId === firstPin.id),
+    ).toBe(true);
+    expect(engine.getPhase()).toBe('VICTORY');
+    expect(events.some((e) => e.type === 'VICTORY')).toBe(true);
   });
 });

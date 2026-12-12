@@ -16,6 +16,7 @@ import { ArenaCanvasRenderer } from '../core/render/renderer';
 import { isTwoPlayerSupported } from '../core/utils/device';
 import EndMatchOverlay, { type EndMatchSummary } from './EndMatchOverlay';
 import MatchHud, {
+  getEliminationReasonLabelAr,
   type HudSnapshot,
   type HudToast,
   type Session2PTally,
@@ -220,6 +221,7 @@ function buildEndMatchSummary(
     attemptNewPinIds: [...p1.attemptNewPinIds],
     attemptNewPinNames: p1.attemptNewPinIds.map((id) => pinNameById.get(id) ?? id),
     isCompletedReplay,
+    eliminationReason: snap.lastEliminationReason,
     p2Name: p2?.name,
     p2ColorId: p2?.colorId,
     p2Percent: p2?.percent,
@@ -614,11 +616,15 @@ export default function GameView({
               forceHudFlush = true;
               const deltaDisp = formatConquestDisplayPercent(ev.bankedDelta ?? 0);
               const bankedDisp = formatConquestDisplayPercent(ev.newBankedPercent ?? 0);
-              const msg =
+              const reasonPrefix =
+                ev.reason === 'territory_disconnected'
+                  ? `${getEliminationReasonLabelAr(ev.reason)} `
+                  : '';
+              const baseMsg =
                 deltaDisp > 0
                   ? `+${deltaDisp}% ← رصيد الفتح: ${bankedDisp}% — عدت للعب!`
                   : `رصيد الفتح: ${bankedDisp}% — عدت للعب!`;
-              showRespawnToast(slot, msg);
+              showRespawnToast(slot, `${reasonPrefix}${baseMsg}`);
             }
           }
         }

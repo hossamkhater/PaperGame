@@ -1,4 +1,4 @@
-import { WALL_CELL, type ArenaMask } from '../map/arenaMask';
+import { NEUTRAL_CELL, WALL_CELL, type ArenaMask } from '../map/arenaMask';
 import {
   pickBotAvatarShape,
   resolveAvatarShape,
@@ -306,7 +306,7 @@ export function createEngine(
       eliminations: 0,
       conqueredPinIds: entityInitialPins,
       attemptNewPinIds: [],
-      invulnerableTimer: 0,
+      invulnerableTimer: Math.max(0, fixtures?.initialInvulnerableSec?.[id] ?? 0),
       botState: config.humanAutopilot
         ? createInitialBotState(rng, 'medium', gx, gy, angle)
         : null,
@@ -621,7 +621,7 @@ export function createEngine(
         eliminations: 0,
         conqueredPinIds: [],
         attemptNewPinIds: [],
-        invulnerableTimer: 0,
+        invulnerableTimer: Math.max(0, fixtures?.initialInvulnerableSec?.[id] ?? 0),
         botState: createInitialBotState(rng, difficulty, gx, gy, angle),
       };
 
@@ -663,7 +663,7 @@ export function createEngine(
         eliminations: 0,
         conqueredPinIds: [],
         attemptNewPinIds: [],
-        invulnerableTimer: 0,
+        invulnerableTimer: Math.max(0, fixtures?.initialInvulnerableSec?.[id] ?? 0),
         botState,
       };
 
@@ -715,6 +715,7 @@ export function createEngine(
   let victoryStars: 1 | 2 | 3 | null = null;
   let botRespawnsPaused = false;
   let preDeathAttemptPercent: number | null = null;
+  let lastEliminationReason: EliminationReason | null = null;
 
   // Reusable scratch buffers for zero-GC ticks
   const activeIdScratch: number[] = [];
@@ -956,10 +957,90 @@ export function createEngine(
     return { x: defaultAnchor.x, y: defaultAnchor.y };
   }
 
+  function getHeadCellIndex(entity: Entity): number {
+    const gx = Math.max(0, Math.min(width - 1, Math.floor(entity.x / cellSize)));
+    const gy = Math.max(0, Math.min(height - 1, Math.floor(entity.y / cellSize)));
+    return gy * width + gx;
+  }
+
+  function buildCaptureCanOverwrite(
+    attackerId: number,
+  ): (idx: number, prevOwner: number) => boolean {
+    return (idx: number, prevOwner: number): boolean => {
+      if (prevOwner <= 0 || prevOwner === attackerId) return true;
+      const owner = entityById.get(prevOwner);
+      if (!owner || !owner.alive || owner.invulnerableTimer <= 0) {
+        return true;
+      }
+      if (idx === getHeadCellIndex(owner) || territory.getOwnedCount(owner.id) <= 1) {
+        return false;
+      }
+      return true;
+    };
+  }
+
+  function buildRespawnOverwriteGuard(
+    spawnerId: number,
+  ): (idx: number, prevOwner: number) => boolean {
+    return (idx: number, prevOwner: number): boolean => {
+      const tOwner = territory.trailGrid[idx];
+      if (tOwner !== 0 && tOwner !== spawnerId) {
+        return false;
+      }
+      if (prevOwner <= 0 || prevOwner === spawnerId) {
+        return true;
+      }
+      const owner = entityById.get(prevOwner);
+      if (!owner || !owner.alive) {
+        return true;
+      }
+      if (owner.invulnerableTimer > 0) {
+        return false;
+      }
+      if (idx === getHeadCellIndex(owner)) {
+        return false;
+      }
+      if (owner.isHuman) {
+        if (territory.getOwnedCount(owner.id) <= 1) {
+          return false;
+        }
+        if (owner.trailCells.length > 0) {
+          const anchor = owner.trailCells[0];
+          const ax = anchor % width;
+          const ay = (anchor - ax) / width;
+          const ix = idx % width;
+          const iy = (idx - ix) / width;
+          if (Math.abs(ix - ax) <= 1 && Math.abs(iy - ay) <= 1) {
+            let anchorNeighbors = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = ay + dy;
+              if (ny < 0 || ny >= height) continue;
+              const row = ny * width;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = ax + dx;
+                if (nx < 0 || nx >= width) continue;
+                if (territory.grid[row + nx] === owner.id) {
+                  anchorNeighbors++;
+                  if (anchorNeighbors >= 2) break;
+                }
+              }
+              if (anchorNeighbors >= 2) break;
+            }
+            if (anchorNeighbors <= 1) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    };
+  }
+
   function respawnHuman2P(
     victim: Entity,
     bankedDelta: number,
     events: GameEvent[],
+    reason: EliminationReason,
   ): void {
     const spawn = findSafe2PHumanRespawnCell(victim.id);
     const angle = computeSafeInitialAngle(spawn.x, spawn.y);
@@ -969,6 +1050,7 @@ export function createEngine(
       spawn.x,
       spawn.y,
       STARTING_BASE_RADIUS_CELLS,
+      { canOverwrite: buildRespawnOverwriteGuard(victim.id) },
     );
     victim.alive = true;
     victim.x = (spawn.x + 0.5) * cellSize;
@@ -1000,6 +1082,7 @@ export function createEngine(
       bankedDelta,
       newBankedPercent: victim.bankedPercent,
       attempts: victim.attempts,
+      reason,
     });
   }
 
@@ -1082,6 +1165,240 @@ export function createEngine(
     }
   }
 
+  function resolveKillerTrailAfterInheritance(
+    killer: Entity,
+    events: GameEvent[],
+    newChecks: Array<{ epoch: number; attackerId: number }>,
+  ): void {
+    if (!killer.alive || killer.trailCells.length === 0) return;
+
+    // Remove stale trailGrid markers for any cells now owned by killer
+    for (let i = 0; i < killer.trailCells.length; i++) {
+      const idx = killer.trailCells[i];
+      if (territory.grid[idx] === killer.id && territory.trailGrid[idx] === killer.id) {
+        territory.trailGrid[idx] = 0;
+      }
+    }
+
+    const headIdx = getHeadCellIndex(killer);
+    if (territory.grid[headIdx] === killer.id) {
+      // Killer's head is now inside their expanded territory: close loop & run standard capture
+      activeIdScratch.length = 0;
+      for (let k = 0; k < entities.length; k++) {
+        if (entities[k].alive) activeIdScratch.push(entities[k].id);
+      }
+
+      const prevPercent = killer.percent;
+      const capEpoch = territory.nextOverwriteEpoch();
+      const captureRes = territory.captureTerritory(
+        killer.id,
+        killer.trailCells,
+        activeIdScratch,
+        {
+          canOverwrite: buildCaptureCanOverwrite(killer.id),
+          overwriteEpoch: capEpoch,
+        },
+      );
+      territory.clearTrailByEntityScan(killer.id, killer.trailCells);
+      killer.inTerritory = true;
+      syncOwnershipStats();
+
+      if (captureRes.cellsGained > 0) {
+        events.push({
+          type: 'CAPTURE',
+          entityId: killer.id,
+          cellsGained: captureRes.cellsGained,
+          percentGained: Number(Math.max(0, killer.percent - prevPercent).toFixed(2)),
+          x: killer.x,
+          y: killer.y,
+        });
+      }
+
+      newChecks.push({ epoch: capEpoch, attackerId: killer.id });
+    } else {
+      // Case 2: Killer's head is still outside own territory.
+      // Any owned cell at or before lastOwnedPos connects back into killer's territory cleanly.
+      let lastOwnedPos = -1;
+      for (let i = 0; i < killer.trailCells.length; i++) {
+        if (territory.grid[killer.trailCells[i]] === killer.id) {
+          lastOwnedPos = i;
+        }
+      }
+
+      if (lastOwnedPos !== -1) {
+        const prefix = killer.trailCells.slice(0, lastOwnedPos + 1);
+        const remainder = killer.trailCells.slice(lastOwnedPos + 1);
+        const needsFloodCapture = prefix.some((c) => territory.grid[c] !== killer.id);
+
+        if (needsFloodCapture) {
+          activeIdScratch.length = 0;
+          for (let k = 0; k < entities.length; k++) {
+            if (entities[k].alive) activeIdScratch.push(entities[k].id);
+          }
+          const prevPercent = killer.percent;
+          const capEpoch = territory.nextOverwriteEpoch();
+          const captureRes = territory.captureTerritory(
+            killer.id,
+            prefix,
+            activeIdScratch,
+            {
+              canOverwrite: buildCaptureCanOverwrite(killer.id),
+              overwriteEpoch: capEpoch,
+            },
+          );
+          syncOwnershipStats();
+          if (captureRes.cellsGained > 0) {
+            events.push({
+              type: 'CAPTURE',
+              entityId: killer.id,
+              cellsGained: captureRes.cellsGained,
+              percentGained: Number(Math.max(0, killer.percent - prevPercent).toFixed(2)),
+              x: killer.x,
+              y: killer.y,
+            });
+          }
+          newChecks.push({ epoch: capEpoch, attackerId: killer.id });
+        }
+
+        killer.trailCells.length = 0;
+        for (let i = 0; i < remainder.length; i++) {
+          const rIdx = remainder[i];
+          if (territory.grid[rIdx] !== killer.id) {
+            killer.trailCells.push(rIdx);
+          } else if (territory.trailGrid[rIdx] === killer.id) {
+            territory.trailGrid[rIdx] = 0;
+          }
+        }
+        if (killer.trailCells.length === 0 && territory.grid[headIdx] === killer.id) {
+          killer.inTerritory = true;
+        }
+      }
+    }
+
+    if (killer.isHuman) {
+      awardPinConquests(killer, events);
+    }
+  }
+
+  function resolveDisconnections(
+    initialChecks: Array<{ epoch: number; attackerId: number }>,
+    events: GameEvent[],
+    extraCapturedRivalIds?: ReadonlySet<number>,
+  ): void {
+    const maxIterations = Math.max(1, entities.length);
+    let currentChecks = initialChecks;
+    let currentExtraCaptured = extraCapturedRivalIds;
+
+    const resolveAttackerForVictim = (
+      victim: Entity,
+      headIdx: number,
+    ): Entity | null => {
+      const cellOwner = territory.grid[headIdx];
+      if (cellOwner !== NEUTRAL_CELL && cellOwner !== WALL_CELL && cellOwner !== victim.id) {
+        const direct = entityById.get(cellOwner);
+        if (direct && direct.alive) return direct;
+      }
+      for (let c = 0; c < currentChecks.length; c++) {
+        const cand = entityById.get(currentChecks[c].attackerId);
+        if (cand && cand.alive && cand.id !== victim.id) {
+          return cand;
+        }
+      }
+      return null;
+    };
+
+    for (let iter = 0; iter < maxIterations; iter++) {
+      if (phase !== 'PLAYING') break;
+
+      const victimsToEliminate: Array<{
+        victim: Entity;
+        killer: Entity | null;
+        reason: EliminationReason;
+      }> = [];
+
+      for (let i = 0; i < entities.length; i++) {
+        const e = entities[i];
+        if (!e.alive || e.invulnerableTimer > 0) continue;
+
+        const headIdx = getHeadCellIndex(e);
+
+        // Case A: Zero territory
+        if (territory.getOwnedCount(e.id) <= 0) {
+          victimsToEliminate.push({
+            victim: e,
+            killer: resolveAttackerForVictim(e, headIdx),
+            reason: 'territory_disconnected',
+          });
+          continue;
+        }
+
+        // Case B: Stranded off own territory (swallowed island underfoot)
+        if (e.trailCells.length === 0) {
+          if (
+            territory.grid[headIdx] !== e.id &&
+            currentChecks.some((chk) => territory.wasOverwrittenInEpoch(headIdx, chk.epoch))
+          ) {
+            victimsToEliminate.push({
+              victim: e,
+              killer: resolveAttackerForVictim(e, headIdx),
+              reason: 'territory_disconnected',
+            });
+          }
+          continue;
+        }
+
+        // Case D: Mid-trail swallowed by capture or inheritance overwrite
+        let midTrailSwallowed = false;
+        let midTrailAttacker: Entity | null = null;
+
+        if (currentExtraCaptured?.has(e.id)) {
+          midTrailSwallowed = true;
+          midTrailAttacker = resolveAttackerForVictim(e, headIdx);
+        } else {
+          for (let t = 0; t < e.trailCells.length && !midTrailSwallowed; t++) {
+            const tIdx = e.trailCells[t];
+            for (let c = 0; c < currentChecks.length; c++) {
+              const chk = currentChecks[c];
+              if (
+                chk.attackerId !== e.id &&
+                territory.wasOverwrittenInEpoch(tIdx, chk.epoch)
+              ) {
+                midTrailSwallowed = true;
+                const cand = entityById.get(chk.attackerId);
+                midTrailAttacker = cand && cand.alive ? cand : null;
+                break;
+              }
+            }
+          }
+        }
+
+        if (midTrailSwallowed) {
+          victimsToEliminate.push({
+            victim: e,
+            killer: midTrailAttacker,
+            reason: 'territory_disconnected',
+          });
+          continue;
+        }
+
+        // Case C: Severed trail anchor (8-way adjacency around trail[0])
+        const anchorIdx = e.trailCells[0];
+        if (!territory.has8WayAdjacentOwner(anchorIdx, e.id)) {
+          victimsToEliminate.push({
+            victim: e,
+            killer: resolveAttackerForVictim(e, headIdx),
+            reason: 'territory_disconnected',
+          });
+        }
+      }
+
+      if (victimsToEliminate.length === 0) break;
+
+      currentExtraCaptured = undefined;
+      currentChecks = eliminateEntitiesBatch(victimsToEliminate, events, false);
+    }
+  }
+
   function eliminateEntitiesBatch(
     batch: ReadonlyArray<{
       victim: Entity;
@@ -1089,11 +1406,12 @@ export function createEngine(
       reason: EliminationReason;
     }>,
     events: GameEvent[],
-  ): void {
+    cascadeDisconnections = true,
+  ): Array<{ epoch: number; attackerId: number }> {
     const activeBatch = batch.filter((item) => item.victim.alive);
-    if (activeBatch.length === 0) return;
+    if (activeBatch.length === 0) return [];
 
-    // 1. CRITICAL: Snapshot live ownership & attemptPercent for ALL victims BEFORE clearing ANY territory!
+    // 1. CRITICAL: Snapshot live ownership & attemptPercent for ALL victims BEFORE any transfer/clear!
     const snapshots = activeBatch.map(({ victim, killer, reason }) => {
       const liveOwned =
         reason === 'zero_territory' ? 0 : territory.getOwnedCount(victim.id);
@@ -1101,7 +1419,7 @@ export function createEngine(
         ((liveOwned / Math.max(1, territory.totalPlayableCells)) * 100).toFixed(2),
       );
       const liveAttemptPct =
-        reason === 'zero_territory'
+        reason === 'zero_territory' || liveOwned === 0
           ? 0
           : computeAttemptPercent(
               liveOwned,
@@ -1112,6 +1430,7 @@ export function createEngine(
       preDeathOwned.set(victim.id, liveOwned);
       if (victim.isHuman && mode === '1p') {
         preDeathAttemptPercent = liveAttemptPct;
+        lastEliminationReason = reason;
       }
       return {
         victim,
@@ -1123,14 +1442,14 @@ export function createEngine(
       };
     });
 
-    // 2. Credit killers, clear territory & trails, emit ELIMINATION for every victim
+    // 2. Mark ALL batch victims dead first, credit killers, clear victim trails ONLY, emit ELIMINATION
     for (let i = 0; i < snapshots.length; i++) {
       const { victim, killer, reason, deathX, deathY } = snapshots[i];
       if (killer && killer.id !== victim.id) {
         killer.eliminations++;
       }
       victim.alive = false;
-      territory.clearEntity(victim.id, victim.trailCells);
+      territory.clearTrailByEntityScan(victim.id, victim.trailCells);
       events.push({
         type: 'ELIMINATION',
         victimId: victim.id,
@@ -1141,19 +1460,58 @@ export function createEngine(
       });
     }
 
+    // 3. Killer Territory Inheritance vs Neutral Clear BEFORE any respawns!
+    const inheritedKillerIds: number[] = [];
+    const newChecks: Array<{ epoch: number; attackerId: number }> = [];
+
+    for (let i = 0; i < snapshots.length; i++) {
+      const { victim, killer } = snapshots[i];
+      const canInherit =
+        killer !== null &&
+        killer.id !== victim.id &&
+        killer.alive === true;
+      if (canInherit) {
+        const transferEpoch = territory.nextOverwriteEpoch();
+        const transferred = territory.transferTerritory(
+          victim.id,
+          killer.id,
+          transferEpoch,
+        );
+        if (transferred > 0) {
+          if (!inheritedKillerIds.includes(killer.id)) {
+            inheritedKillerIds.push(killer.id);
+          }
+          newChecks.push({ epoch: transferEpoch, attackerId: killer.id });
+        }
+      } else {
+        territory.clearEntity(victim.id, victim.trailCells);
+      }
+    }
+
+    // 4. Deterministically resolve surviving killers' active trails & award inherited pins
+    syncOwnershipStats();
+    for (let i = 0; i < inheritedKillerIds.length; i++) {
+      const killer = entityById.get(inheritedKillerIds[i]);
+      if (!killer || !killer.alive) continue;
+      if (killer.trailCells.length > 0) {
+        resolveKillerTrailAfterInheritance(killer, events, newChecks);
+      } else if (killer.isHuman) {
+        awardPinConquests(killer, events);
+      }
+    }
     syncOwnershipStats();
 
-    // 3. Post-elimination behavior:
-    //    - 2P human: bank pre-clear attemptPercent into match-scoped bankedPercent & respawn immediately!
+    // 5. Post-elimination behavior:
+    //    - 2P human: bank pre-transfer attemptPercent into match-scoped bankedPercent & respawn immediately!
     //    - 1P human: end attempt via ROUND_OVER_DELAY -> GAME_OVER
     //    - Bot: schedule bot respawn timer
     for (let i = 0; i < snapshots.length; i++) {
-      const { victim, liveAttemptPct } = snapshots[i];
+      const { victim, reason, liveAttemptPct } = snapshots[i];
       if (victim.isHuman) {
         if (mode === '2p') {
           victim.bankedPercent = Math.min(100, victim.bankedPercent + liveAttemptPct);
           victim.attempts += 1;
-          respawnHuman2P(victim, liveAttemptPct, events);
+          respawnHuman2P(victim, liveAttemptPct, events, reason);
         } else if (phase === 'PLAYING') {
           phase = 'ROUND_OVER_DELAY';
           phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
@@ -1165,6 +1523,13 @@ export function createEngine(
         victim.botState.respawnTimer = BOT_RESPAWN_DELAY_SEC;
       }
     }
+
+    // 6. Bounded cascade check for any third-party disconnection triggered by inheritance
+    if (cascadeDisconnections && newChecks.length > 0 && phase === 'PLAYING') {
+      resolveDisconnections(newChecks, events);
+    }
+
+    return newChecks;
   }
 
   function eliminateEntity(
@@ -1173,7 +1538,7 @@ export function createEngine(
     reason: EliminationReason,
     events: GameEvent[],
   ): void {
-    eliminateEntitiesBatch([{ victim, killer, reason }], events);
+    eliminateEntitiesBatch([{ victim, killer, reason }], events, true);
   }
 
   function tryRespawnBot(bot: Entity): void {
@@ -1194,7 +1559,12 @@ export function createEngine(
       spawn.x,
       spawn.y,
       STARTING_BASE_RADIUS_CELLS,
+      { canOverwrite: buildRespawnOverwriteGuard(bot.id) },
     );
+    if (bot.startingBaseCells === 0) {
+      bot.botState.respawnTimer = BOT_RESPAWN_RETRY_DELAY_SEC;
+      return;
+    }
     bot.alive = true;
     bot.x = (spawn.x + 0.5) * cellSize;
     bot.y = (spawn.y + 0.5) * cellSize;
@@ -1479,6 +1849,7 @@ export function createEngine(
           const rival = entityById.get(existingTrailOwner);
           if (rival && rival.alive && rival.invulnerableTimer <= 0) {
             eliminateEntity(rival, e, 'rival_trail', events);
+            if (!e.alive || phase !== 'PLAYING') break;
           }
         }
 
@@ -1491,10 +1862,15 @@ export function createEngine(
             }
 
             const prevPercent = e.percent;
+            const captureEpoch = territory.nextOverwriteEpoch();
             const captureRes = territory.captureTerritory(
               e.id,
               e.trailCells,
               activeIdScratch,
+              {
+                canOverwrite: buildCaptureCanOverwrite(e.id),
+                overwriteEpoch: captureEpoch,
+              },
             );
             syncOwnershipStats();
 
@@ -1511,30 +1887,19 @@ export function createEngine(
               });
             }
 
-            // Eliminate rivals whose exposed trails were covered by this capture
-            for (let r = 0; r < captureRes.capturedRivalTrailIds.length; r++) {
-              const rival = entityById.get(captureRes.capturedRivalTrailIds[r]);
-              if (rival && rival.alive && rival.invulnerableTimer <= 0) {
-                eliminateEntity(rival, e, 'rival_trail', events);
-              }
-            }
-
-            // Eliminate living entities whose territory dropped to 0 (skip if already respawned with fresh base!)
-            for (let z = 0; z < captureRes.zeroTerritoryEntityIds.length; z++) {
-              const victim = entityById.get(captureRes.zeroTerritoryEntityIds[z]);
-              if (
-                victim &&
-                victim.alive &&
-                victim.invulnerableTimer <= 0 &&
-                territory.getOwnedCount(victim.id) === 0
-              ) {
-                eliminateEntity(victim, e, 'zero_territory', events);
-              }
-            }
-
             if (e.isHuman) {
               awardPinConquests(e, events);
             }
+
+            const extraCapturedSet =
+              captureRes.capturedRivalTrailIds.length > 0
+                ? new Set(captureRes.capturedRivalTrailIds)
+                : undefined;
+            resolveDisconnections(
+              [{ epoch: captureEpoch, attackerId: e.id }],
+              events,
+              extraCapturedSet,
+            );
           }
           e.inTerritory = true;
         } else {
@@ -1656,6 +2021,7 @@ export function createEngine(
         initialBankedPercent,
         priorAttempts,
         preDeathAttemptPercent,
+        lastEliminationReason,
         preConqueredPinIds,
         entities,
         grid: territory.grid,

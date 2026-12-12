@@ -19,7 +19,8 @@ export type EliminationReason =
   | 'self_trail'
   | 'rival_trail'
   | 'head_on'
-  | 'zero_territory';
+  | 'zero_territory'
+  | 'territory_disconnected';
 
 export type BotAIStateName =
   | 'EXPAND'
@@ -142,6 +143,8 @@ export interface PlayerRespawnEvent {
   newBankedPercent?: number;
   /** Player's updated match-scoped attempts/deaths count */
   attempts?: number;
+  /** Reason the human was eliminated & respawned */
+  reason?: EliminationReason;
 }
 
 export interface PlayerRoundScore {
@@ -228,6 +231,8 @@ export interface EngineTestFixtures {
   botCountOverride?: number;
   /** Test-only initial per-slot match-scoped bankedPercent / conqueredPinIds (2P deterministic tests) */
   initialPlayerStateOverrides?: Partial<Record<PlayerSlot, InitialPlayerStateOverride>>;
+  /** Test-only initial invulnerableTimer overrides keyed by entityId */
+  initialInvulnerableSec?: Record<number, number>;
 }
 
 export interface EngineSnapshot {
@@ -242,6 +247,7 @@ export interface EngineSnapshot {
   initialBankedPercent: number;
   priorAttempts: number;
   preDeathAttemptPercent: number | null;
+  lastEliminationReason: EliminationReason | null;
   preConqueredPinIds: readonly string[];
   entities: readonly Entity[];
   grid: Uint8Array;

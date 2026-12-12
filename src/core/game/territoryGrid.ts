@@ -6,6 +6,11 @@ export interface CaptureResult {
   zeroTerritoryEntityIds: number[];
 }
 
+export interface OverwriteGuardOptions {
+  canOverwrite?: (idx: number, prevOwner: number) => boolean;
+  overwriteEpoch?: number;
+}
+
 export interface DirtyBounds {
   dirty: boolean;
   minX: number;
@@ -37,6 +42,8 @@ export class TerritoryGrid {
   private readonly entityCounts: Int32Array;
   private readonly capturedRivalFlag: Uint8Array;
   private readonly bresenhamBuf: Int32Array;
+  private readonly cellEpoch: Uint32Array;
+  private currentEpoch = 0;
 
   // Dirty tracking for Phase 3 renderer
   dirty = true;
@@ -64,6 +71,7 @@ export class TerritoryGrid {
     this.entityCounts = new Int32Array(256);
     this.capturedRivalFlag = new Uint8Array(256);
     this.bresenhamBuf = new Int32Array(this.width + this.height + 4);
+    this.cellEpoch = new Uint32Array(this.totalCells);
 
     this.dirtyMaxX = this.width - 1;
     this.dirtyMaxY = this.height - 1;
@@ -80,6 +88,43 @@ export class TerritoryGrid {
 
   getOwnedCount(entityId: number): number {
     return this.entityCounts[entityId] ?? 0;
+  }
+
+  nextOverwriteEpoch(): number {
+    this.currentEpoch++;
+    if (this.currentEpoch >= 0xffffffff) {
+      this.cellEpoch.fill(0);
+      this.currentEpoch = 1;
+    }
+    return this.currentEpoch;
+  }
+
+  wasOverwrittenInEpoch(idx: number, epoch: number): boolean {
+    return epoch > 0 && this.cellEpoch[idx] === epoch;
+  }
+
+  private markOverwritten(idx: number, epoch: number): void {
+    if (epoch > 0) {
+      this.cellEpoch[idx] = epoch;
+    }
+  }
+
+  has8WayAdjacentOwner(cellIdx: number, ownerId: number): boolean {
+    const cx = cellIdx % this.width;
+    const cy = (cellIdx - cx) / this.width;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= this.height) continue;
+      const row = ny * this.width;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= this.width) continue;
+        if (this.grid[row + nx] === ownerId) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   getDirtyBounds(): DirtyBounds {
@@ -140,9 +185,12 @@ export class TerritoryGrid {
     centerX: number,
     centerY: number,
     radiusCells: number,
+    options?: OverwriteGuardOptions,
   ): number {
     const rCeil = Math.ceil(radiusCells);
     const r2 = radiusCells * radiusCells + 0.25;
+    const canOverwrite = options?.canOverwrite;
+    const overwriteEpoch = options?.overwriteEpoch ?? 0;
     let stamped = 0;
 
     for (let dy = -rCeil; dy <= rCeil; dy++) {
@@ -156,9 +204,11 @@ export class TerritoryGrid {
         const prev = this.grid[idx];
         if (prev === WALL_CELL) continue;
         if (prev !== entityId) {
+          if (canOverwrite && !canOverwrite(idx, prev)) continue;
           this.entityCounts[prev]--;
           this.grid[idx] = entityId;
           this.entityCounts[entityId]++;
+          this.markOverwritten(idx, overwriteEpoch);
           this.markDirty(nx, ny);
         }
         stamped++;
@@ -217,6 +267,46 @@ export class TerritoryGrid {
   }
 
   /**
+   * Clears an entity's trail array plus a full trailGrid scan for any orphaned markers.
+   */
+  clearTrailByEntityScan(entityId: number, trailCells: number[]): void {
+    this.clearTrail(entityId, trailCells);
+    const trailGrid = this.trailGrid;
+    const total = this.totalCells;
+    for (let i = 0; i < total; i++) {
+      if (trailGrid[i] === entityId) {
+        trailGrid[i] = 0;
+      }
+    }
+  }
+
+  /**
+   * Transfers all owned cells from fromId to toId, preserving exact counts and marking dirty + epoch.
+   */
+  transferTerritory(fromId: number, toId: number, overwriteEpoch = 0): number {
+    if (fromId === toId) return 0;
+    const grid = this.grid;
+    const total = this.totalCells;
+    let transferred = 0;
+
+    for (let i = 0; i < total; i++) {
+      if (grid[i] === fromId) {
+        grid[i] = toId;
+        this.markOverwritten(i, overwriteEpoch);
+        this.markDirtyByIndex(i);
+        transferred++;
+      }
+    }
+
+    if (transferred > 0) {
+      this.entityCounts[fromId] = 0;
+      this.entityCounts[toId] += transferred;
+    }
+
+    return transferred;
+  }
+
+  /**
    * Zero-allocation Bresenham line trace from (x0, y0) to (x1, y1).
    * Writes unique ordered cell indices into internal buffer and returns a slice count.
    * Access via getBresenhamCell(i) for 0 <= i < count.
@@ -270,12 +360,15 @@ export class TerritoryGrid {
     ownerId: number,
     trailCells: number[],
     activeEntityIds: readonly number[],
+    options?: OverwriteGuardOptions,
   ): CaptureResult {
     const grid = this.grid;
     const trailGrid = this.trailGrid;
     const w = this.width;
     const h = this.height;
     const total = this.totalCells;
+    const canOverwrite = options?.canOverwrite;
+    const overwriteEpoch = options?.overwriteEpoch ?? 0;
 
     const capturedRivalFlag = this.capturedRivalFlag;
     capturedRivalFlag.fill(0);
@@ -287,16 +380,26 @@ export class TerritoryGrid {
       const idx = trailCells[i];
       if (grid[idx] === WALL_CELL) continue;
       const tOwner = trailGrid[idx];
-      if (tOwner !== 0 && tOwner !== ownerId) {
-        capturedRivalFlag[tOwner] = 1;
-      } else if (tOwner === ownerId) {
+      if (tOwner === ownerId) {
         trailGrid[idx] = 0;
       }
 
-      if (grid[idx] !== ownerId) {
+      const prev = grid[idx];
+      if (prev !== ownerId) {
+        if (canOverwrite && !canOverwrite(idx, prev)) {
+          continue;
+        }
+        if (tOwner !== 0 && tOwner !== ownerId) {
+          capturedRivalFlag[tOwner] = 1;
+        }
+        this.entityCounts[prev]--;
         grid[idx] = ownerId;
+        this.entityCounts[ownerId]++;
+        this.markOverwritten(idx, overwriteEpoch);
         this.markDirtyByIndex(idx);
         cellsGained++;
+      } else if (tOwner !== 0 && tOwner !== ownerId) {
+        capturedRivalFlag[tOwner] = 1;
       }
     }
     trailCells.length = 0;
@@ -434,14 +537,24 @@ export class TerritoryGrid {
         const cid = compId[i];
         if (cid === -1 || capturedCompFlag[cid] === 0) continue;
 
+        const prev = grid[i];
+        if (prev !== ownerId && canOverwrite && !canOverwrite(i, prev)) {
+          continue;
+        }
+
         const tOwner = trailGrid[i];
         if (tOwner !== 0 && tOwner !== ownerId) {
           capturedRivalFlag[tOwner] = 1;
         }
 
-        grid[i] = ownerId;
-        this.markDirtyByIndex(i);
-        cellsGained++;
+        if (prev !== ownerId) {
+          this.entityCounts[prev]--;
+          grid[i] = ownerId;
+          this.entityCounts[ownerId]++;
+          this.markOverwritten(i, overwriteEpoch);
+          this.markDirtyByIndex(i);
+          cellsGained++;
+        }
       }
     }
 

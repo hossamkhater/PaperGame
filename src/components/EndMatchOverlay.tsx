@@ -4,9 +4,14 @@ import {
   formatConquestDisplayPercent,
   VICTORY_PERCENT_EPSILON,
 } from '../core/game/constants';
-import type { GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
+import type {
+  EliminationReason,
+  GameMode,
+  MatchPhase,
+  PlayerSlot,
+} from '../core/game/types';
 import { resolvePlayerColor } from '../core/render/palette';
-import type { Session2PTally } from './MatchHud';
+import { getEliminationReasonLabelAr, type Session2PTally } from './MatchHud';
 
 export interface EndMatchSummary {
   phase: Extract<MatchPhase, 'VICTORY' | 'GAME_OVER' | 'ROUND_OVER'>;
@@ -35,6 +40,8 @@ export interface EndMatchSummary {
   attemptNewPinNames: string[];
   attemptNewPinIds: string[];
   isCompletedReplay?: boolean;
+  /** 1P elimination reason for the attempt summary card */
+  eliminationReason?: EliminationReason | null;
   p2Name?: string;
   p2ColorId?: string;
   p2Percent?: number;
@@ -151,6 +158,14 @@ export default function EndMatchOverlay({
 
         <h2 className="text-2xl font-black text-slate-900 sm:text-3xl">{headline}</h2>
         <p className="mt-1 text-sm font-bold text-slate-500">{summary.arenaNameAr}</p>
+        {!isVictory && !is2P && summary.eliminationReason && (
+          <div
+            data-testid="attempt-elimination-reason"
+            className="mt-2 inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-black text-rose-700"
+          >
+            {getEliminationReasonLabelAr(summary.eliminationReason)}
+          </div>
+        )}
 
         {/* Stats Card */}
         {is2P && summary.p2Name ? (

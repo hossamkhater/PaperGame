@@ -3,7 +3,29 @@ import {
   formatConquestDisplayPercent,
   VICTORY_PERCENT_EPSILON,
 } from '../core/game/constants';
-import type { GameMode, MatchPhase, PlayerSlot } from '../core/game/types';
+import type {
+  EliminationReason,
+  GameMode,
+  MatchPhase,
+  PlayerSlot,
+} from '../core/game/types';
+
+export function getEliminationReasonLabelAr(reason: EliminationReason): string {
+  switch (reason) {
+    case 'territory_disconnected':
+      return 'انقطع اتصالك بأرضك!';
+    case 'zero_territory':
+      return 'نفدت أراضيك بالكامل!';
+    case 'rival_trail':
+      return 'تم قطع مسارك!';
+    case 'head_on':
+      return 'اصطدام مباشر!';
+    case 'self_trail':
+      return 'اصطدمت بمسارك!';
+    case 'wall':
+      return 'خرجت عن حدود الساحة!';
+  }
+}
 import { resolvePlayerColor } from '../core/render/palette';
 
 export interface HudLeaderboardRow {
