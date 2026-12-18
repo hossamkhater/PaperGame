@@ -43,6 +43,7 @@ import type {
   MatchPhase,
   PlayerRoundScore,
   PlayerSlot,
+  VictoryType,
 } from './types';
 
 export function mulberry32(seed: number): RngFn {
@@ -306,7 +307,10 @@ export function createEngine(
       eliminations: 0,
       conqueredPinIds: entityInitialPins,
       attemptNewPinIds: [],
-      invulnerableTimer: Math.max(0, fixtures?.initialInvulnerableSec?.[id] ?? 0),
+      invulnerableTimer: Math.max(
+        0,
+        fixtures?.initialInvulnerableSec?.[id] ?? config.initialSpawnShieldSec ?? 0,
+      ),
       botState: config.humanAutopilot
         ? createInitialBotState(rng, 'medium', gx, gy, angle)
         : null,
@@ -684,6 +688,30 @@ export function createEngine(
     }
   }
 
+  // Match runtime state
+  let phase: MatchPhase = 'PLAYING';
+  let phaseBeforePause: MatchPhase = 'PLAYING';
+  let tick = 0;
+  let elapsedSec = 0;
+  let accumulator = 0;
+  let phaseDelayRemaining = 0;
+  let pendingTerminalPhase: 'GAME_OVER' | 'ROUND_OVER' | 'VICTORY' | null = null;
+  let pendingWinnerId: number | null = null;
+  let pendingWinnerSlot: PlayerSlot | null = null;
+  let pendingIsDraw = false;
+  let victoryStars: 1 | 2 | 3 | null = null;
+  let botRespawnsPaused = false;
+  let preDeathAttemptPercent: number | null = null;
+  let lastEliminationReason: EliminationReason | null = null;
+
+  // 1P Deferred Cumulative Victory state
+  const wasAlreadyConquered = mode === '1p' ? Boolean(config.wasAlreadyConquered) : false;
+  let attemptPeakPercent = 0;
+  let cumulativeCreditSecured =
+    mode === '1p' ? initialBankedPercent >= VICTORY_PERCENT_EPSILON : false;
+  let conquestReadyInAttempt = false;
+  let victoryType: VictoryType | null = null;
+
   function syncOwnershipStats(): void {
     const denom = Math.max(1, territory.totalPlayableCells);
     for (let i = 0; i < entities.length; i++) {
@@ -697,25 +725,22 @@ export function createEngine(
             territory.totalPlayableCells,
           )
         : 0;
+
+      if (mode === '1p' && phase === 'PLAYING' && e.isHuman && e.playerSlot === 1 && e.alive) {
+        if (e.attemptPercent > attemptPeakPercent) {
+          attemptPeakPercent = e.attemptPercent;
+        }
+        if (
+          !cumulativeCreditSecured &&
+          Math.min(100, initialBankedPercent + e.attemptPercent) >= VICTORY_PERCENT_EPSILON
+        ) {
+          cumulativeCreditSecured = true;
+        }
+      }
     }
   }
 
   syncOwnershipStats();
-
-  // Match runtime state
-  let phase: MatchPhase = 'PLAYING';
-  let phaseBeforePause: MatchPhase = 'PLAYING';
-  let tick = 0;
-  let elapsedSec = 0;
-  let accumulator = 0;
-  let phaseDelayRemaining = 0;
-  let pendingTerminalPhase: 'GAME_OVER' | 'ROUND_OVER' | null = null;
-  let pendingWinnerSlot: PlayerSlot | null = null;
-  let pendingIsDraw = false;
-  let victoryStars: 1 | 2 | 3 | null = null;
-  let botRespawnsPaused = false;
-  let preDeathAttemptPercent: number | null = null;
-  let lastEliminationReason: EliminationReason | null = null;
 
   // Reusable scratch buffers for zero-GC ticks
   const activeIdScratch: number[] = [];
@@ -1123,16 +1148,29 @@ export function createEngine(
     if (mode === '1p') {
       const p1 = entities.find((e) => e.isHuman && e.playerSlot === 1);
       if (!p1 || !p1.alive) return;
+
+      // Always award pins BEFORE updating cumulativeCreditSecured / conquestReadyInAttempt / victory
+      awardPinConquests(p1, events);
+      syncOwnershipStats();
+
       const allPinsConquered = totalPins === 0 || p1.conqueredPinIds.length >= totalPins;
-      const rawTotal = initialBankedPercent + p1.attemptPercent;
-      if (rawTotal >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
+      conquestReadyInAttempt = !wasAlreadyConquered && cumulativeCreditSecured && allPinsConquered;
+
+      // 1P NEVER interrupts an active run unless single-attempt progress itself hits >= 99.95% AND all pins!
+      if (p1.attemptPercent >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
         phase = 'VICTORY';
+        victoryType = 'single_attempt_full';
+        pendingWinnerId = p1.id;
+        pendingWinnerSlot = 1;
+        pendingIsDraw = false;
         victoryStars = computeAttemptStars(priorAttempts + 1);
         events.push({
           type: 'VICTORY',
           stars: victoryStars,
           percent: 100,
           conqueredPinIds: [...p1.conqueredPinIds],
+          victoryType: 'single_attempt_full',
+          attemptPeakPercent,
         });
       }
       return;
@@ -1143,6 +1181,7 @@ export function createEngine(
     for (let i = 0; i < entities.length; i++) {
       const h = entities[i];
       if (!h.isHuman || !h.alive) continue;
+      awardPinConquests(h, events);
       const allPinsConquered = totalPins === 0 || h.conqueredPinIds.length >= totalPins;
       const totalProgress = Math.min(100, h.bankedPercent + h.attemptPercent);
       if (totalProgress >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
@@ -1154,12 +1193,14 @@ export function createEngine(
       phase = 'ROUND_OVER_DELAY';
       phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
       pendingTerminalPhase = 'ROUND_OVER';
+      pendingWinnerId = qualifyingWinners[0].id;
       pendingWinnerSlot = qualifyingWinners[0].playerSlot;
       pendingIsDraw = false;
     } else if (qualifyingWinners.length >= 2) {
       phase = 'ROUND_OVER_DELAY';
       phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
       pendingTerminalPhase = 'ROUND_OVER';
+      pendingWinnerId = null;
       pendingWinnerSlot = null;
       pendingIsDraw = true;
     }
@@ -1513,11 +1554,39 @@ export function createEngine(
           victim.attempts += 1;
           respawnHuman2P(victim, liveAttemptPct, events, reason);
         } else if (phase === 'PLAYING') {
-          phase = 'ROUND_OVER_DELAY';
-          phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
-          pendingTerminalPhase = 'GAME_OVER';
-          pendingWinnerSlot = null;
-          pendingIsDraw = false;
+          if (liveAttemptPct > attemptPeakPercent) {
+            attemptPeakPercent = liveAttemptPct;
+          }
+          const finalBanked = cumulativeCreditSecured
+            ? 100
+            : Math.min(100, initialBankedPercent + liveAttemptPct);
+          if (finalBanked >= VICTORY_PERCENT_EPSILON) {
+            cumulativeCreditSecured = true;
+          }
+          const totalPins = arenaMask.pins.length;
+          const allPinsConquered =
+            totalPins === 0 || victim.conqueredPinIds.length >= totalPins;
+
+          if (!wasAlreadyConquered && finalBanked >= VICTORY_PERCENT_EPSILON && allPinsConquered) {
+            // Deferred Cumulative Victory: player secured 100% credit + all pins!
+            conquestReadyInAttempt = true;
+            victoryType = 'deferred_cumulative';
+            pendingWinnerId = victim.id;
+            pendingWinnerSlot = 1;
+            pendingIsDraw = false;
+            victoryStars = computeAttemptStars(priorAttempts + 1);
+            phase = 'ROUND_OVER_DELAY';
+            phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
+            pendingTerminalPhase = 'VICTORY';
+          } else {
+            // Standard attempt end (either not yet conquered, or replaying an already-conquered map)
+            phase = 'ROUND_OVER_DELAY';
+            phaseDelayRemaining = ROUND_OVER_DELAY_SEC;
+            pendingTerminalPhase = 'GAME_OVER';
+            pendingWinnerId = null;
+            pendingWinnerSlot = null;
+            pendingIsDraw = false;
+          }
         }
       } else if (victim.botState) {
         victim.botState.respawnTimer = BOT_RESPAWN_DELAY_SEC;
@@ -1614,6 +1683,19 @@ export function createEngine(
             winnerSlot,
             isDraw: pendingIsDraw,
             scores: build2PScores(),
+          });
+        } else if (pendingTerminalPhase === 'VICTORY') {
+          const p1 = entities.find((e) => e.isHuman && e.playerSlot === 1);
+          phase = 'VICTORY';
+          const resolvedStars = victoryStars ?? computeAttemptStars(priorAttempts + 1);
+          victoryStars = resolvedStars;
+          events.push({
+            type: 'VICTORY',
+            stars: resolvedStars,
+            percent: 100,
+            conqueredPinIds: p1 ? [...p1.conqueredPinIds] : [],
+            victoryType: victoryType ?? 'deferred_cumulative',
+            attemptPeakPercent,
           });
         } else {
           phase = 'GAME_OVER';
@@ -2009,11 +2091,20 @@ export function createEngine(
     },
 
     getSnapshot(): EngineSnapshot {
+      const p1 = mode === '1p' ? entities.find((e) => e.isHuman && e.playerSlot === 1) : undefined;
+      const finalBankedPercent =
+        mode === '1p'
+          ? cumulativeCreditSecured
+            ? 100
+            : Math.min(100, initialBankedPercent + (preDeathAttemptPercent ?? p1?.attemptPercent ?? 0))
+          : 0;
+
       return {
         phase,
         tick,
         elapsedSec,
         phaseDelayRemaining,
+        winnerId: pendingWinnerId,
         winnerSlot: pendingWinnerSlot,
         isDraw: pendingIsDraw,
         victoryStars,
@@ -2023,6 +2114,12 @@ export function createEngine(
         preDeathAttemptPercent,
         lastEliminationReason,
         preConqueredPinIds,
+        wasAlreadyConquered,
+        attemptPeakPercent,
+        cumulativeCreditSecured,
+        conquestReadyInAttempt,
+        victoryType,
+        finalBankedPercent,
         entities,
         grid: territory.grid,
         trailGrid: territory.trailGrid,

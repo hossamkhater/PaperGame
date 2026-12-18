@@ -223,6 +223,14 @@ export class ArenaCanvasRenderer {
           cam.y = ev.y;
           cam.initialized = true;
         }
+      } else if (ev.type === 'VICTORY') {
+        const p1 = engine.getHuman(1);
+        const theme = resolvePlayerColor(p1?.colorId ?? 'green');
+        const cx = p1 ? p1.x : this.cameras[0].x;
+        const cy = p1 ? p1.y : this.cameras[0].y;
+        this.spawnConfetti(cx, cy, 42, ARENA_COLORS.crownGold, theme.fill);
+        this.spawnConfetti(cx - 24, cy - 12, 24, '#007BFF', '#FF2E93');
+        this.spawnConfetti(cx + 24, cy - 12, 24, '#00D64B', '#FFFFFF');
       }
     }
   }

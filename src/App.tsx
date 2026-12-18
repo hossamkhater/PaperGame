@@ -10,6 +10,7 @@ import {
   playUiTap,
   setMuted as setSfxMuted,
 } from './core/audio/sfx';
+import { RESPAWN_INVULN_SEC } from './core/game/constants';
 import type { GameConfig, GameEvent } from './core/game/types';
 import {
   buildFullEgyptArenaMask,
@@ -335,6 +336,8 @@ export default function App() {
         initialBankedPercent,
         priorAttempts,
         initialConqueredPinIds,
+        wasAlreadyConquered: effectiveMode === '1p' && replaySession !== null,
+        initialSpawnShieldSec: effectiveMode === '1p' ? RESPAWN_INVULN_SEC : 0,
       };
     },
     [getOrBuildArenaMask, twoPlayerSupported],
@@ -548,9 +551,6 @@ export default function App() {
         attempts: prev.attempts + 1,
         conqueredPinIds: mergedPins,
       };
-      const ps = profileStoreRef.current!;
-      ps.recordDailyDelta(ps.getActiveProfile().id, { attemptsDelta: 1 });
-      setProfilesState(ps.getState());
     },
     [],
   );
@@ -587,10 +587,18 @@ export default function App() {
         centersDataset: packData.centers,
       });
       setProgress(next);
+      const prevAttempts =
+        summary.arenaId === FULL_EGYPT_ARENA_ID
+          ? latest.fullEgyptStats.attempts
+          : (latest.governorateStats[summary.arenaId]?.attempts ?? 0);
+      const nextAttempts =
+        summary.arenaId === FULL_EGYPT_ARENA_ID
+          ? next.fullEgyptStats.attempts
+          : (next.governorateStats[summary.arenaId]?.attempts ?? 0);
       syncDailyProgressDelta(
         latest,
         next,
-        replayActive && summary.phase === 'VICTORY' ? 1 : 0,
+        Math.max(0, nextAttempts - prevAttempts),
       );
       void runBackgroundLeaderboardSync();
     },
@@ -779,6 +787,25 @@ export default function App() {
           0,
         )
       : 0;
+    const nextGovernorate = (() => {
+      if (!packData || !activeArenaId || activeArenaId === FULL_EGYPT_ARENA_ID) {
+        return null;
+      }
+      const currentGov = packData.centers.governorates.find((g) => g.id === activeArenaId);
+      const unlockedSet = new Set(progress.unlockedGovernorates);
+      if (currentGov) {
+        for (const nid of currentGov.neighbors) {
+          if (unlockedSet.has(nid) && !progress.governorateStats[nid]?.completed) {
+            const g = packData.centers.governorates.find((item) => item.id === nid);
+            if (g) return { id: g.id, nameAr: g.nameAr };
+          }
+        }
+      }
+      const fallback = packData.centers.governorates.find(
+        (g) => g.id !== activeArenaId && unlockedSet.has(g.id) && !progress.governorateStats[g.id]?.completed,
+      );
+      return fallback ? { id: fallback.id, nameAr: fallback.nameAr } : null;
+    })();
     return (
       <>
         <GameView
@@ -789,6 +816,8 @@ export default function App() {
           isCompletedReplay={isCompletedReplay}
           pwaUpdateAvailable={pwaUpdateAvailable}
           session2PTally={progress.session2PTally}
+          nextGovernorate={nextGovernorate}
+          onNextGovernorate={launchArena}
           onApplyPwaUpdate={applyPendingPwaUpdate}
           onGameEvent={handleGameEvent}
           onBankAttempt={handleBankAttempt}

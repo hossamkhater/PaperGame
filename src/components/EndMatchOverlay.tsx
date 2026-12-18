@@ -9,6 +9,7 @@ import type {
   GameMode,
   MatchPhase,
   PlayerSlot,
+  VictoryType,
 } from '../core/game/types';
 import { resolvePlayerColor } from '../core/render/palette';
 import { getEliminationReasonLabelAr, type Session2PTally } from './MatchHud';
@@ -42,6 +43,12 @@ export interface EndMatchSummary {
   isCompletedReplay?: boolean;
   /** 1P elimination reason for the attempt summary card */
   eliminationReason?: EliminationReason | null;
+  /** 1P peak single-attempt percentage reached during this attempt */
+  attemptPeakPercent: number;
+  /** 1P victory source (null for non-victory / 2P) */
+  victoryType: VictoryType | null;
+  /** 1P flag indicating replay of an already-conquered map */
+  wasAlreadyConquered?: boolean;
   p2Name?: string;
   p2ColorId?: string;
   p2Percent?: number;
@@ -54,6 +61,8 @@ export interface EndMatchSummary {
 export interface EndMatchOverlayProps {
   summary: EndMatchSummary;
   session2PTally?: Session2PTally;
+  nextGovernorate?: { id: string; nameAr: string } | null;
+  onNextGovernorate?: (govId: string) => void;
   onRematch: () => void;
   onExit: () => void;
   onOpenLeaderboard?: () => void;
@@ -64,6 +73,8 @@ const ACCIDENTAL_SKIP_COOLDOWN_MS = 600;
 export default function EndMatchOverlay({
   summary,
   session2PTally,
+  nextGovernorate,
+  onNextGovernorate,
   onRematch,
   onExit,
   onOpenLeaderboard,
@@ -100,10 +111,11 @@ export default function EndMatchOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canQuickRestart, onRematch]);
 
-  const isVictory = summary.phase === 'VICTORY';
+  const isVictory = summary.phase === 'VICTORY' || summary.victoryType !== null;
   const is2P = summary.mode === '2p' || summary.phase === 'ROUND_OVER';
   const pinTerm = summary.isFullEgypt ? 'العواصم' : 'المراكز';
   const earnedDisplay = formatConquestDisplayPercent(summary.attemptPercentEarned);
+  const peakDisplay = formatConquestDisplayPercent(summary.attemptPeakPercent);
   const totalDisplay = isVictory
     ? 100
     : formatConquestDisplayPercent(summary.newBankedTotalPercent);
@@ -259,6 +271,12 @@ export default function EndMatchOverlay({
                   الإجمالي: {totalDisplay}%{hasFullBanked ? ' ✓' : ''}
                 </span>
               </div>
+              <div
+                data-testid="attempt-peak-percent"
+                className="mt-1.5 text-[11px] font-black text-slate-600"
+              >
+                أعلى مساحة في المحاولة: {peakDisplay}%
+              </div>
               <div className="mt-2 flex h-3 w-full overflow-hidden rounded-full border border-slate-200 bg-white">
                 <div
                   className="h-full bg-[#009E36]"
@@ -320,7 +338,20 @@ export default function EndMatchOverlay({
         )}
 
         {/* Actions */}
-        <div className="mt-6 flex gap-2.5">
+        {!is2P && isVictory && nextGovernorate && onNextGovernorate && (
+          <button
+            type="button"
+            data-testid="next-governorate-button"
+            onClick={() => {
+              playUiTap();
+              onNextGovernorate(nextGovernorate.id);
+            }}
+            className="mt-5 min-h-[48px] w-full rounded-2xl bg-[#007BFF] px-4 py-3 text-base font-black text-white shadow-md transition hover:brightness-105 active:scale-[0.98]"
+          >
+            التالي: {nextGovernorate.nameAr} ←
+          </button>
+        )}
+        <div className={`${!is2P && isVictory && nextGovernorate && onNextGovernorate ? 'mt-2.5' : 'mt-6'} flex gap-2.5`}>
           <button
             type="button"
             data-testid="rematch-button"

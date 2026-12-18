@@ -35,10 +35,6 @@ export class TerritoryGrid {
   // Pre-allocated zero-GC flood-fill buffers
   private readonly visited: Uint8Array;
   private readonly queue: Int32Array;
-  private readonly compId: Int32Array;
-  private readonly compSize: Int32Array;
-  private readonly compTouchesWall: Uint8Array;
-  private readonly capturedCompFlag: Uint8Array;
   private readonly entityCounts: Int32Array;
   private readonly capturedRivalFlag: Uint8Array;
   private readonly bresenhamBuf: Int32Array;
@@ -64,10 +60,6 @@ export class TerritoryGrid {
 
     this.visited = new Uint8Array(this.totalCells);
     this.queue = new Int32Array(this.totalCells);
-    this.compId = new Int32Array(this.totalCells);
-    this.compSize = new Int32Array(this.totalCells);
-    this.compTouchesWall = new Uint8Array(this.totalCells);
-    this.capturedCompFlag = new Uint8Array(this.totalCells);
     this.entityCounts = new Int32Array(256);
     this.capturedRivalFlag = new Uint8Array(256);
     this.bresenhamBuf = new Int32Array(this.width + this.height + 4);
@@ -347,13 +339,15 @@ export class TerritoryGrid {
   }
 
   /**
-   * Zero-allocation Hybrid Flood Fill on territory re-entry:
+   * Zero-allocation Strict Own-Cells-Only Enclosure (4-Way Virtual Outer-Ring BFS):
    * 1. Converts trailCells to ownerId in grid & clears ownerId from trailGrid.
-   * 2. Finds all 4-connected playable non-owner components, tracking size & touchesWall.
-   * 3. Captures EVERY interior component (touchesWall === false, even > 50% of arena).
-   *    If >= 2 touchesWall components exist (coast-to-coast bridge), keeps ONLY the single
-   *    largest touchesWall component untouched and captures all smaller ones.
-   * 4. Reports rivals whose active trailGrid cells were covered by the capture, and living
+   * 2. Seeds a 4-way exterior BFS with every rectangular perimeter cell not owned by ownerId.
+   * 3. Flows freely through BOTH non-playable WALL_CELL cells and neutral/rival playable cells;
+   *    ONLY playable cells owned by ownerId block the exterior BFS.
+   *    (4-way BFS keeps 8-way diagonal trails closed by 360° steering completely watertight.)
+   * 4. Captures every playable non-owner cell NOT reached by the exterior BFS, respecting
+   *    canOverwrite shield guards and updating ownedCells, cellEpoch, and dirty bounds.
+   * 5. Reports rivals whose active trailGrid cells were covered by the capture, and living
    *    entities whose ownedCells dropped to 0.
    */
   captureTerritory(
@@ -404,158 +398,100 @@ export class TerritoryGrid {
     }
     trailCells.length = 0;
 
-    // Step 2: 4-connected BFS over all playable non-owner cells
+    // Step 2: Seed 4-way exterior BFS along the entire rectangular perimeter
+    // (only playable cells owned by ownerId block the exterior flood; WALL_CELL is open exterior!)
     const visited = this.visited;
     const queue = this.queue;
-    const compId = this.compId;
-    const compSize = this.compSize;
-    const compTouchesWall = this.compTouchesWall;
-
     visited.fill(0);
-    compId.fill(-1);
 
-    let numComps = 0;
-    let wallTouchingCount = 0;
-    let largestWallComp = -1;
-    let largestWallCompSize = -1;
+    let head = 0;
+    let tail = 0;
 
-    for (let start = 0; start < total; start++) {
-      if (visited[start]) continue;
-      const cellVal = grid[start];
-      if (cellVal === WALL_CELL || cellVal === ownerId) continue;
+    // Top & bottom edges
+    const bottomRowStart = (h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      if (grid[x] !== ownerId && !visited[x]) {
+        visited[x] = 1;
+        queue[tail++] = x;
+      }
+      const bi = bottomRowStart + x;
+      if (grid[bi] !== ownerId && !visited[bi]) {
+        visited[bi] = 1;
+        queue[tail++] = bi;
+      }
+    }
 
-      const cid = numComps++;
-      let size = 0;
-      let touchesWall = 0;
+    // Left & right edges (excluding already-seeded corners)
+    for (let y = 1; y < h - 1; y++) {
+      const li = y * w;
+      if (grid[li] !== ownerId && !visited[li]) {
+        visited[li] = 1;
+        queue[tail++] = li;
+      }
+      const ri = li + w - 1;
+      if (grid[ri] !== ownerId && !visited[ri]) {
+        visited[ri] = 1;
+        queue[tail++] = ri;
+      }
+    }
 
-      let head = 0;
-      let tail = 0;
-      visited[start] = 1;
-      compId[start] = cid;
-      queue[tail++] = start;
+    // Step 3: Strictly 4-way exterior BFS (N, S, E, W)
+    while (head < tail) {
+      const idx = queue[head++];
+      const x = idx % w;
+      const y = (idx - x) / w;
 
-      while (head < tail) {
-        const idx = queue[head++];
-        size++;
-
-        const x = idx % w;
-        const y = (idx - x) / w;
-
-        // Left
-        if (x === 0) {
-          touchesWall = 1;
-        } else {
-          const n = idx - 1;
-          const nv = grid[n];
-          if (nv === WALL_CELL) {
-            touchesWall = 1;
-          } else if (nv !== ownerId && !visited[n]) {
-            visited[n] = 1;
-            compId[n] = cid;
-            queue[tail++] = n;
-          }
-        }
-
-        // Right
-        if (x === w - 1) {
-          touchesWall = 1;
-        } else {
-          const n = idx + 1;
-          const nv = grid[n];
-          if (nv === WALL_CELL) {
-            touchesWall = 1;
-          } else if (nv !== ownerId && !visited[n]) {
-            visited[n] = 1;
-            compId[n] = cid;
-            queue[tail++] = n;
-          }
-        }
-
-        // Up
-        if (y === 0) {
-          touchesWall = 1;
-        } else {
-          const n = idx - w;
-          const nv = grid[n];
-          if (nv === WALL_CELL) {
-            touchesWall = 1;
-          } else if (nv !== ownerId && !visited[n]) {
-            visited[n] = 1;
-            compId[n] = cid;
-            queue[tail++] = n;
-          }
-        }
-
-        // Down
-        if (y === h - 1) {
-          touchesWall = 1;
-        } else {
-          const n = idx + w;
-          const nv = grid[n];
-          if (nv === WALL_CELL) {
-            touchesWall = 1;
-          } else if (nv !== ownerId && !visited[n]) {
-            visited[n] = 1;
-            compId[n] = cid;
-            queue[tail++] = n;
-          }
+      if (x > 0) {
+        const n = idx - 1;
+        if (!visited[n] && grid[n] !== ownerId) {
+          visited[n] = 1;
+          queue[tail++] = n;
         }
       }
-
-      compSize[cid] = size;
-      compTouchesWall[cid] = touchesWall;
-
-      if (touchesWall === 1) {
-        wallTouchingCount++;
-        if (size > largestWallCompSize) {
-          largestWallCompSize = size;
-          largestWallComp = cid;
+      if (x < w - 1) {
+        const n = idx + 1;
+        if (!visited[n] && grid[n] !== ownerId) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+      if (y > 0) {
+        const n = idx - w;
+        if (!visited[n] && grid[n] !== ownerId) {
+          visited[n] = 1;
+          queue[tail++] = n;
+        }
+      }
+      if (y < h - 1) {
+        const n = idx + w;
+        if (!visited[n] && grid[n] !== ownerId) {
+          visited[n] = 1;
+          queue[tail++] = n;
         }
       }
     }
 
-    // Step 3: Decide which components to capture
-    const capturedCompFlag = this.capturedCompFlag;
-    let anyCaptured = false;
-    for (let cid = 0; cid < numComps; cid++) {
-      if (compTouchesWall[cid] === 0) {
-        // Enclosed interior loop of ANY size (including > 50%)
-        capturedCompFlag[cid] = 1;
-        anyCaptured = true;
-      } else if (wallTouchingCount >= 2 && cid !== largestWallComp) {
-        // Smaller coastal pocket created by coast-to-coast bridge
-        capturedCompFlag[cid] = 1;
-        anyCaptured = true;
-      } else {
-        capturedCompFlag[cid] = 0;
+    // Step 4: Capture every playable non-owner cell NOT reached by the exterior BFS
+    for (let i = 0; i < total; i++) {
+      if (visited[i]) continue;
+      const prev = grid[i];
+      if (prev === WALL_CELL || prev === ownerId) continue;
+
+      if (canOverwrite && !canOverwrite(i, prev)) {
+        continue;
       }
-    }
 
-    // Step 4: Fill captured components & detect covered rival trails
-    if (anyCaptured) {
-      for (let i = 0; i < total; i++) {
-        const cid = compId[i];
-        if (cid === -1 || capturedCompFlag[cid] === 0) continue;
-
-        const prev = grid[i];
-        if (prev !== ownerId && canOverwrite && !canOverwrite(i, prev)) {
-          continue;
-        }
-
-        const tOwner = trailGrid[i];
-        if (tOwner !== 0 && tOwner !== ownerId) {
-          capturedRivalFlag[tOwner] = 1;
-        }
-
-        if (prev !== ownerId) {
-          this.entityCounts[prev]--;
-          grid[i] = ownerId;
-          this.entityCounts[ownerId]++;
-          this.markOverwritten(i, overwriteEpoch);
-          this.markDirtyByIndex(i);
-          cellsGained++;
-        }
+      const tOwner = trailGrid[i];
+      if (tOwner !== 0 && tOwner !== ownerId) {
+        capturedRivalFlag[tOwner] = 1;
       }
+
+      this.entityCounts[prev]--;
+      grid[i] = ownerId;
+      this.entityCounts[ownerId]++;
+      this.markOverwritten(i, overwriteEpoch);
+      this.markDirtyByIndex(i);
+      cellsGained++;
     }
 
     // Step 5: Recount owned cells for all entities & check zero-territory eliminations

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminUnitKind } from '../content/packs/types';
 import { playGameEventSfx, playUiTap } from '../core/audio/sfx';
-import { formatConquestDisplayPercent } from '../core/game/constants';
+import {
+  computeAttemptStars,
+  formatConquestDisplayPercent,
+  VICTORY_PERCENT_EPSILON,
+} from '../core/game/constants';
 import { createEngine, type GameEngine } from '../core/game/engine';
 import type {
   GameConfig,
@@ -36,6 +40,8 @@ export interface GameViewProps {
   isCompletedReplay?: boolean;
   pwaUpdateAvailable?: boolean;
   session2PTally?: Session2PTally;
+  nextGovernorate?: { id: string; nameAr: string } | null;
+  onNextGovernorate?: (govId: string) => void;
   onApplyPwaUpdate?: () => void;
   onGameEvent?: (event: GameEvent) => void;
   onBankAttempt?: (payload: BankAttemptPayload) => void;
@@ -118,6 +124,8 @@ function buildHudSnapshot(
     totalPins: config.arenaMask.pins.length,
     bankedPercent: snap.initialBankedPercent,
     currentAttemptPercent: liveAttemptPct,
+    cumulativeCreditSecured: snap.cumulativeCreditSecured,
+    conquestReadyInAttempt: snap.conquestReadyInAttempt,
     leaderboard: sorted.slice(0, 4).map((e) => ({
       id: e.id,
       name: e.name,
@@ -192,12 +200,14 @@ function buildEndMatchSummary(
 
   const attemptPercentEarned =
     snap.phase === 'VICTORY'
-      ? Math.max(0, Math.min(100, p1.attemptPercent))
+      ? snap.victoryType === 'deferred_cumulative'
+        ? (snap.preDeathAttemptPercent ?? Math.max(0, Math.min(100, p1.attemptPercent)))
+        : Math.max(0, Math.min(100, p1.attemptPercent))
       : (snap.preDeathAttemptPercent ?? p1.attemptPercent);
   const newBankedTotalPercent =
-    snap.phase === 'VICTORY'
+    snap.phase === 'VICTORY' || snap.victoryType !== null
       ? 100
-      : Math.min(100, snap.initialBankedPercent + attemptPercentEarned);
+      : snap.finalBankedPercent;
 
   return {
     phase: snap.phase,
@@ -222,6 +232,9 @@ function buildEndMatchSummary(
     attemptNewPinNames: p1.attemptNewPinIds.map((id) => pinNameById.get(id) ?? id),
     isCompletedReplay,
     eliminationReason: snap.lastEliminationReason,
+    attemptPeakPercent: snap.attemptPeakPercent,
+    victoryType: snap.victoryType,
+    wasAlreadyConquered: snap.wasAlreadyConquered,
     p2Name: p2?.name,
     p2ColorId: p2?.colorId,
     p2Percent: p2?.percent,
@@ -243,6 +256,8 @@ export default function GameView({
   isCompletedReplay = false,
   pwaUpdateAvailable = false,
   session2PTally,
+  nextGovernorate,
+  onNextGovernorate,
   onApplyPwaUpdate,
   onGameEvent,
   onBankAttempt,
@@ -265,6 +280,7 @@ export default function GameView({
 
   // Single-bank per attempt guard (reset strictly to false on every new attempt/rematch)
   const attemptBankedRef = useRef<boolean>(false);
+  const prevConquestReadyRef = useRef<boolean>(false);
 
   const defaultMouseSteer =
     config.mode === '1p' &&
@@ -345,16 +361,70 @@ export default function GameView({
       const engine = engineRef.current;
       if (!engine) return;
 
+      const snap = engine.getSnapshot();
       const p1 = engine.getHuman(1);
       if (!p1) return;
 
-      const pct =
+      // Terminal completed states must NEVER re-persist or inflate attempts on exit/pagehide
+      if (snap.phase === 'VICTORY' || snap.phase === 'GAME_OVER' || snap.phase === 'ROUND_OVER') {
+        return;
+      }
+
+      // 1P first-time conquest secured mid-run (or during deferred victory beat) -> finalize as VICTORY once!
+      const isDeferredExitVictory =
+        !isCompletedReplayRef.current &&
+        !snap.wasAlreadyConquered &&
+        (((snap.phase === 'PLAYING' || snap.phase === 'PAUSED') && snap.conquestReadyInAttempt) ||
+          (snap.phase === 'ROUND_OVER_DELAY' && snap.victoryType !== null));
+
+      if (isDeferredExitVictory) {
+        attemptBankedRef.current = true;
+        const pinNameById = new Map(
+          config.arenaMask.pins.map((p) => [p.id, p.nameAr]),
+        );
+        const earned =
+          snap.preDeathAttemptPercent ?? Math.max(0, Math.min(100, p1.attemptPercent));
+        onMatchEndRef.current?.({
+          phase: 'VICTORY',
+          arenaId: config.arenaMask.metadata.arenaId,
+          arenaNameAr: config.arenaMask.metadata.nameAr,
+          isFullEgypt: config.arenaMask.metadata.mode === 'full_egypt',
+          mode: '1p',
+          stars: snap.victoryStars ?? computeAttemptStars(snap.priorAttempts + 1),
+          winnerSlot: 1,
+          isDraw: false,
+          p1Name: p1.name,
+          p1ColorId: p1.colorId,
+          p1Percent: p1.percent,
+          p1TotalProgress: 100,
+          p1ConqueredNames: p1.conqueredPinIds.map((id) => pinNameById.get(id) ?? id),
+          p1ConqueredPinIds: [...p1.conqueredPinIds],
+          initialBankedPercent: snap.initialBankedPercent,
+          attemptPercentEarned: earned,
+          newBankedTotalPercent: 100,
+          totalAttempts: snap.priorAttempts + 1,
+          attemptNewPinIds: [...p1.attemptNewPinIds],
+          attemptNewPinNames: p1.attemptNewPinIds.map((id) => pinNameById.get(id) ?? id),
+          isCompletedReplay: false,
+          eliminationReason: null,
+          attemptPeakPercent: snap.attemptPeakPercent,
+          victoryType: 'deferred_cumulative',
+          wasAlreadyConquered: false,
+          totalPins: config.arenaMask.pins.length,
+        });
+        return;
+      }
+
+      const rawPct =
         overrideAttemptPercent !== undefined
           ? overrideAttemptPercent
           : engine.getPreDeathAttemptPercent() ?? p1.attemptPercent;
+      const pct = snap.cumulativeCreditSecured
+        ? Math.max(rawPct, Math.max(0, 100 - snap.initialBankedPercent))
+        : rawPct;
 
       // Completed arena replay NEVER calls progressStore.bankAttempt or mutates saved data!
-      if (isCompletedReplayRef.current) {
+      if (isCompletedReplayRef.current || snap.wasAlreadyConquered) {
         if (reason === 'elimination') {
           attemptBankedRef.current = true;
           onReplayAttemptEndRef.current?.({
@@ -377,7 +447,7 @@ export default function GameView({
         onlyIfPositive: reason !== 'elimination',
       });
     },
-    [config.arenaMask.metadata.arenaId, config.mode],
+    [config.arenaMask.metadata.arenaId, config.arenaMask.metadata.nameAr, config.arenaMask.metadata.mode, config.arenaMask.pins, config.mode],
   );
 
   const handleToggleMouseSteering = useCallback(() => {
@@ -397,7 +467,7 @@ export default function GameView({
     });
   }, [config.mode, onToggleMouseSteering]);
 
-  const showToast = useCallback((text: string) => {
+  const showToast = useCallback((text: string, durationMs = 2400) => {
     toastSeqRef.current += 1;
     setToast({ id: toastSeqRef.current, text });
     if (toastTimerRef.current !== null) {
@@ -406,7 +476,7 @@ export default function GameView({
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 2400);
+    }, durationMs);
   }, []);
 
   const showRespawnToast = useCallback((slot: 1 | 2, text: string) => {
@@ -511,10 +581,14 @@ export default function GameView({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    // Reset per-attempt single-bank guard & target pin focus for every new attempt/rematch
+    // Reset per-attempt guards, overlays, toasts & target pin focus for every new attempt/rematch
     attemptBankedRef.current = false;
+    prevConquestReadyRef.current = false;
     focusedPinIdRef.current = null;
     setFocusedPinId(null);
+    setEndSummary(null);
+    setToast(null);
+    setRespawnToasts({ 1: null, 2: null });
 
     const engine = createEngine(config);
     const renderer = new ArenaCanvasRenderer(canvas, config.arenaMask, config.mode);
@@ -589,12 +663,20 @@ export default function GameView({
       if (events.length > 0) {
         renderer.ingestEvents(events, engine);
 
+        const snapAfterStep = engine.getSnapshot();
         const isEntityHuman = (entityId: number): boolean =>
           Boolean(engine.getEntityById(entityId)?.isHuman);
 
         for (let i = 0; i < events.length; i++) {
           const ev = events[i];
-          playGameEventSfx(ev, isEntityHuman);
+          const suppressDeferredHumanDefeatSfx =
+            config.mode === '1p' &&
+            ev.type === 'ELIMINATION' &&
+            isEntityHuman(ev.victimId) &&
+            snapAfterStep.victoryType === 'deferred_cumulative';
+          if (!suppressDeferredHumanDefeatSfx) {
+            playGameEventSfx(ev, isEntityHuman);
+          }
           onGameEventRef.current?.(ev);
 
           if (ev.type === 'PIN_CONQUERED') {
@@ -630,13 +712,31 @@ export default function GameView({
         }
       }
 
-      const currentPhase = engine.getPhase();
+      const snapNow = engine.getSnapshot();
+      const currentPhase = snapNow.phase;
+      if (
+        config.mode === '1p' &&
+        currentPhase === 'PLAYING' &&
+        !snapNow.wasAlreadyConquered &&
+        !prevConquestReadyRef.current &&
+        snapNow.conquestReadyInAttempt &&
+        (engine.getHuman(1)?.attemptPercent ?? 0) < VICTORY_PERCENT_EPSILON
+      ) {
+        prevConquestReadyRef.current = true;
+        forceHudFlush = true;
+        showToast('🎉 حققت شروط الفتح! كمّل المحاولة وشوف هتوصل لكام!', 2200);
+      }
+
       if (currentPhase !== lastObservedPhase) {
         lastObservedPhase = currentPhase;
         forceHudFlush = true;
 
-        // Immediately bank pre-clear snapshot on 1P elimination (entering ROUND_OVER_DELAY)
-        if (currentPhase === 'ROUND_OVER_DELAY' && config.mode === '1p') {
+        // Immediately bank pre-clear snapshot on 1P NON-victory elimination (entering ROUND_OVER_DELAY)
+        if (
+          currentPhase === 'ROUND_OVER_DELAY' &&
+          config.mode === '1p' &&
+          snapNow.victoryType === null
+        ) {
           bankCurrentAttemptOnce(
             'elimination',
             engine.getPreDeathAttemptPercent() ?? 0,
@@ -988,6 +1088,8 @@ export default function GameView({
         <EndMatchOverlay
           summary={endSummary}
           session2PTally={session2PTally}
+          nextGovernorate={nextGovernorate}
+          onNextGovernorate={onNextGovernorate}
           onRematch={handleRematchClick}
           onExit={handleExitClick}
           onOpenLeaderboard={onOpenLeaderboard}

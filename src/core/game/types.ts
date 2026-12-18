@@ -168,11 +168,15 @@ export interface RoundOverEvent {
   scores: PlayerRoundScore[];
 }
 
+export type VictoryType = 'single_attempt_full' | 'deferred_cumulative';
+
 export interface VictoryEvent {
   type: 'VICTORY';
   stars: 1 | 2 | 3;
   percent: number;
   conqueredPinIds: string[];
+  victoryType?: VictoryType;
+  attemptPeakPercent?: number;
 }
 
 export type GameEvent =
@@ -202,6 +206,10 @@ export interface GameConfig {
   priorAttempts?: number;
   /** 1P previously conquered pin IDs for this arena (shown gold ✓, never re-fire PIN_CONQUERED). */
   initialConqueredPinIds?: readonly string[];
+  /** 1P flag indicating whether this arena was already conquered before this attempt started. */
+  wasAlreadyConquered?: boolean;
+  /** Optional spawn shield duration (seconds) applied to human entities at match start. */
+  initialSpawnShieldSec?: number;
 }
 
 export interface SpawnOverride {
@@ -240,6 +248,7 @@ export interface EngineSnapshot {
   tick: number;
   elapsedSec: number;
   phaseDelayRemaining: number;
+  winnerId: number | null;
   winnerSlot: PlayerSlot | null;
   isDraw: boolean;
   victoryStars: 1 | 2 | 3 | null;
@@ -249,6 +258,12 @@ export interface EngineSnapshot {
   preDeathAttemptPercent: number | null;
   lastEliminationReason: EliminationReason | null;
   preConqueredPinIds: readonly string[];
+  wasAlreadyConquered: boolean;
+  attemptPeakPercent: number;
+  cumulativeCreditSecured: boolean;
+  conquestReadyInAttempt: boolean;
+  victoryType: VictoryType | null;
+  finalBankedPercent: number;
   entities: readonly Entity[];
   grid: Uint8Array;
   trailGrid: Uint8Array;

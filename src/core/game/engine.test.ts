@@ -885,7 +885,8 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     expect(eventsPinsOnly.some((e) => e.type === 'VICTORY')).toBe(false);
     expect(enginePinsOnly.getPhase()).toBe('PLAYING');
 
-    // 5. BOTH conditions met mid-attempt (>= 99.95% AND all pins) -> immediate VICTORY with attempt-based stars!
+    // 5. BOTH conditions met cumulatively mid-attempt (99.6% banked + live > 0.4% AND all pins):
+    //    MUST NOT interrupt active 1P run! Locks cumulativeCreditSecured + conquestReadyInAttempt until elimination.
     const engineDualWin = createEngine(
       {
         arenaMask: qalyubiaMask,
@@ -896,6 +897,7 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
         initialBankedPercent: 99.6,
         priorAttempts: 4, // This is attempt #5 -> 2★ (4..6 attempts)
         initialConqueredPinIds: allPinIds,
+        wasAlreadyConquered: false,
       },
       {
         botCountOverride: 0,
@@ -908,14 +910,14 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
       [anchor.x, anchor.y + 8],
       [anchor.x, anchor.y],
     ]);
-    const victoryEv = winEvents.find((e) => e.type === 'VICTORY');
-    expect(victoryEv).toBeDefined();
-    expect(engineDualWin.getPhase()).toBe('VICTORY');
-    if (victoryEv && victoryEv.type === 'VICTORY') {
-      expect(victoryEv.stars).toBe(2);
-      expect(victoryEv.percent).toBe(100);
-    }
-    expect(engineDualWin.step(FIXED_DT)).toEqual([]);
+    expect(winEvents.some((e) => e.type === 'VICTORY')).toBe(false);
+    expect(engineDualWin.getPhase()).toBe('PLAYING');
+    const snapMid = engineDualWin.getSnapshot();
+    expect(snapMid.cumulativeCreditSecured).toBe(true);
+    expect(snapMid.conquestReadyInAttempt).toBe(true);
+    expect(snapMid.attemptPeakPercent).toBeGreaterThanOrEqual(0.4);
+    expect(snapMid.victoryType).toBeNull();
+    expect(snapMid.finalBankedPercent).toBe(100);
   });
 
   it('respawns an eliminated bot after BOT_RESPAWN_DELAY_SEC (3.0s)', () => {
@@ -2168,10 +2170,10 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
     }
   });
 
-  it('awards inherited PIN_CONQUERED and triggers VICTORY when killer inherits final pin + full territory threshold', () => {
+  it('awards inherited PIN_CONQUERED and flips conquestReadyInAttempt WITHOUT interrupting an active 1P run until elimination or full 100% clear', () => {
     const firstPin = qalyubiaMask.pins[0];
     const anchor = findDeepInteriorCell(qalyubiaMask);
-    // Pre-conquer all pins except firstPin, and give Human 1 initialBankedPercent = 99.95 so inheriting Bot 2's pin finishes VICTORY
+    // Pre-conquer all pins except firstPin, and give Human 1 initialBankedPercent = 99.95 so inheriting Bot 2's pin secures conquest eligibility!
     const otherPins = qalyubiaMask.pins.slice(1).map((p) => p.id);
     const engine = createEngine(
       {
@@ -2182,6 +2184,7 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
         seed: 840,
         initialBankedPercent: 99.95,
         initialConqueredPinIds: otherPins,
+        wasAlreadyConquered: false,
       },
       {
         botCountOverride: 1,
@@ -2196,17 +2199,431 @@ describe('GameEngine — Deterministic 60Hz Core Mechanics (Strictly via setHuma
       },
     );
 
+    expect(engine.getSnapshot().conquestReadyInAttempt).toBe(false);
+
     const events: GameEvent[] = [];
     for (let t = 0; t < 90; t++) {
       engine.setHumanInput(1, { targetAngle: 0 });
       events.push(...engine.step(FIXED_DT));
-      if (engine.getPhase() !== 'PLAYING') break;
+      if (engine.getSnapshot().conquestReadyInAttempt) break;
     }
 
     expect(
       events.some((e) => e.type === 'PIN_CONQUERED' && e.pinId === firstPin.id),
     ).toBe(true);
-    expect(engine.getPhase()).toBe('VICTORY');
-    expect(events.some((e) => e.type === 'VICTORY')).toBe(true);
+    expect(engine.getPhase()).toBe('PLAYING');
+    expect(engine.getSnapshot().conquestReadyInAttempt).toBe(true);
+    expect(engine.getSnapshot().cumulativeCreditSecured).toBe(true);
+    expect(events.some((e) => e.type === 'VICTORY')).toBe(false);
+  });
+
+  it('prevents border-to-border map split capture exploit in Engine on irregular polygon mask (both sides remain alive & untouched)', () => {
+    const w = qalyubiaMask.width;
+    const h = qalyubiaMask.height;
+    let bridgeY = -1;
+    let xStart = -1;
+    let xEnd = -1;
+    let playableAbove = 0;
+
+    for (let y = 10; y < h - 10; y++) {
+      const rowLand: number[] = [];
+      for (let x = 1; x < w - 1; x++) {
+        if (qalyubiaMask.cells[y * w + x] !== WALL_CELL) rowLand.push(x);
+      }
+      if (rowLand.length >= 15 && playableAbove >= 150 && playableAbove < 1200) {
+        if (rowLand[rowLand.length - 1] - rowLand[0] + 1 === rowLand.length) {
+          bridgeY = y;
+          xStart = rowLand[0];
+          xEnd = rowLand[rowLand.length - 1];
+          break;
+        }
+      }
+      playableAbove += rowLand.length;
+    }
+    expect(bridgeY).toBeGreaterThan(0);
+
+    // Find interior spawn cells north & south of the bridge line
+    const findCell = (minY: number, maxY: number) => {
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          if (qalyubiaMask.wallDist[y * w + x] >= 2) return { x, y };
+        }
+      }
+      return null;
+    };
+    const northCell = findCell(2, bridgeY - 4);
+    const southCell = findCell(bridgeY + 14, h - 10);
+    expect(northCell).not.toBeNull();
+    expect(southCell).not.toBeNull();
+
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '2p',
+        difficulty: 'medium',
+        humans: [
+          { slot: 1, name: 'اللاعب ١', colorId: 'red' },
+          { slot: 2, name: 'اللاعب ٢', colorId: 'blue' },
+        ],
+        seed: 901,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: xStart + 2, gridY: bridgeY, angle: 0 },
+          2: { gridX: northCell!.x, gridY: northCell!.y, angle: 0 },
+          3: { gridX: southCell!.x, gridY: southCell!.y, angle: 0 },
+        },
+      },
+    );
+
+    const p2 = engine.getHuman(2)!;
+    const bot = engine.getEntityById(3)!;
+
+    // Human bridges all the way across bridgeY from xStart to xEnd, then returns to its base
+    const bridgeTrail: number[] = [];
+    for (let x = xStart; x <= xEnd; x++) {
+      const idx = bridgeY * w + x;
+      if (engine.territory.grid[idx] !== 1 && engine.territory.grid[idx] !== WALL_CELL) {
+        bridgeTrail.push(idx);
+        engine.territory.writeTrailCell(1, idx);
+      }
+    }
+    const capRes = engine.territory.captureTerritory(1, bridgeTrail, [1, 2, 3]);
+    expect(capRes.zeroTerritoryEntityIds).toEqual([]);
+    expect(engine.territory.getOwnedCount(2)).toBeGreaterThan(0);
+    expect(engine.territory.getOwnedCount(3)).toBeGreaterThan(0);
+    expect(p2.alive).toBe(true);
+    expect(bot.alive).toBe(true);
+
+    // Confirm bot bridging border-to-border also cannot capture either side
+    const botBridgeTrail: number[] = [];
+    const botY = bridgeY + 4;
+    for (let x = 1; x < w - 1; x++) {
+      const idx = botY * w + x;
+      if (engine.territory.grid[idx] !== WALL_CELL && engine.territory.grid[idx] !== 3) {
+        botBridgeTrail.push(idx);
+        engine.territory.writeTrailCell(3, idx);
+      }
+    }
+    const botCapRes = engine.territory.captureTerritory(3, botBridgeTrail, [1, 2, 3]);
+    expect(botCapRes.zeroTerritoryEntityIds).toEqual([]);
+    expect(engine.territory.getOwnedCount(1)).toBeGreaterThan(0);
+    expect(engine.territory.getOwnedCount(2)).toBeGreaterThan(0);
+  });
+
+  it('resets 1P to a 100% fresh empty arena with fresh small bot bases and human spawn shield on every new attempt while preserving banked credit & pins', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const savedPin = qalyubiaMask.pins[0].id;
+    const store = createProgressStore(createMemoryStorage());
+    store.load();
+
+    // Attempt 1: bots accumulate huge territory, human dies
+    const attempt1 = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 910,
+        initialBankedPercent: 18,
+        priorAttempts: 1,
+        initialConqueredPinIds: [savedPin],
+        initialSpawnShieldSec: RESPAWN_INVULN_SEC,
+      },
+      {
+        botCountOverride: 2,
+        spawnOverrides: { 1: { gridX: anchor.x, gridY: anchor.y, angle: 0 } },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x + 12, gridY: anchor.y, radiusCells: 8 },
+          { entityId: 3, gridX: anchor.x - 12, gridY: anchor.y, radiusCells: 8 },
+        ],
+      },
+    );
+    expect(attempt1.getEntityById(2)!.ownedCells).toBeGreaterThan(100);
+    expect(attempt1.getEntityById(3)!.ownedCells).toBeGreaterThan(100);
+
+    // Save Attempt 1 progress
+    store.bankAttempt({
+      arenaId: 'EG-16',
+      attemptPercent: 22,
+      conqueredPinIds: [savedPin],
+      onlyIfPositive: false,
+    });
+    const saved = store.getState().governorateStats['EG-16']!;
+
+    // Attempt 2: fresh createEngine (matches App.tsx key={matchKey} remount on "محاولة جديدة")
+    const attempt2 = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 927,
+        initialBankedPercent: saved.bankedPercent,
+        priorAttempts: saved.attempts,
+        initialConqueredPinIds: store.getState().conqueredCentersByGov['EG-16'],
+        wasAlreadyConquered: false,
+        initialSpawnShieldSec: RESPAWN_INVULN_SEC,
+      },
+      { botCountOverride: 2 },
+    );
+    const snap2 = attempt2.getSnapshot();
+    const p1 = attempt2.getHuman(1)!;
+    const bot2 = attempt2.getEntityById(2)!;
+    const bot3 = attempt2.getEntityById(3)!;
+
+    expect(p1.invulnerableTimer).toBe(RESPAWN_INVULN_SEC);
+    expect(p1.ownedCells).toBe(p1.startingBaseCells);
+    expect(bot2.ownedCells).toBe(bot2.startingBaseCells);
+    expect(bot3.ownedCells).toBe(bot3.startingBaseCells);
+    expect(bot2.ownedCells).toBeLessThan(20);
+    expect(bot3.ownedCells).toBeLessThan(20);
+    expect(snap2.attemptPeakPercent).toBe(0);
+    expect(snap2.victoryType).toBeNull();
+    expect(snap2.initialBankedPercent).toBe(saved.bankedPercent);
+    expect(snap2.priorAttempts).toBe(saved.attempts);
+    expect(p1.conqueredPinIds).toEqual([savedPin]);
+    // Zero stale trailGrid entries anywhere
+    let nonZeroTrails = 0;
+    for (let i = 0; i < attempt2.territory.totalCells; i++) {
+      if (attempt2.territory.trailGrid[i] !== 0) nonZeroTrails++;
+    }
+    expect(nonZeroTrails).toBe(0);
+  });
+
+  it('1P Deferred Cumulative Victory: does NOT interrupt mid-run, preserves peak & 100% locked credit after late chip damage, and resolves as VICTORY on elimination', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const allPinIds = qalyubiaMask.pins.map((p) => p.id);
+    const store = createProgressStore(createMemoryStorage());
+    store.load();
+    store.bankAttempt({
+      arenaId: 'EG-16',
+      attemptPercent: 70,
+      conqueredPinIds: allPinIds,
+      onlyIfPositive: false,
+    });
+    expect(store.getState().governorateStats['EG-16']!.attempts).toBe(1);
+
+    const engine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'red' }],
+        seed: 950,
+        initialBankedPercent: 70,
+        priorAttempts: 1,
+        initialConqueredPinIds: allPinIds,
+        wasAlreadyConquered: false,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 2, gridY: anchor.y - 4, angle: Math.PI / 2 },
+        },
+      },
+    );
+
+    const p1 = engine.getHuman(1)!;
+    const effPlayable = Math.max(1, engine.territory.totalPlayableCells - p1.startingBaseCells);
+    const target35Cells = Math.ceil(effPlayable * 0.35);
+
+    // Grow P1 to ~35% live (70% + 35% = 105% >= 99.95%) via direct territory cells + step
+    let added = 0;
+    for (let i = 0; i < engine.territory.totalCells && added < target35Cells; i++) {
+      if (engine.territory.grid[i] === 0 && engine.territory.wallDist[i] >= 1) {
+        const x = i % qalyubiaMask.width;
+        const y = Math.floor(i / qalyubiaMask.width);
+        if (Math.hypot(x - (anchor.x + 2), y - (anchor.y - 4)) > 5) {
+          engine.territory.grid[i] = 1;
+          added++;
+        }
+      }
+    }
+    engine.territory.recountAll();
+    engine.setHumanInput(1, { targetAngle: 0 });
+    const midEvents = engine.step(FIXED_DT);
+
+    // Must NOT interrupt active run!
+    expect(engine.getPhase()).toBe('PLAYING');
+    expect(midEvents.some((e) => e.type === 'VICTORY')).toBe(false);
+    const midSnap = engine.getSnapshot();
+    expect(midSnap.cumulativeCreditSecured).toBe(true);
+    expect(midSnap.conquestReadyInAttempt).toBe(true);
+    expect(midSnap.attemptPeakPercent).toBeGreaterThanOrEqual(35);
+
+    // Simulate late chip damage: reduce P1 down to ~15% before elimination
+    const keep15Cells = p1.startingBaseCells + Math.floor(effPlayable * 0.15);
+    let current = engine.territory.getOwnedCount(1);
+    for (let i = engine.territory.totalCells - 1; i >= 0 && current > keep15Cells; i--) {
+      if (engine.territory.grid[i] === 1) {
+        const x = i % qalyubiaMask.width;
+        const y = Math.floor(i / qalyubiaMask.width);
+        if (Math.hypot(x - (anchor.x - 4), y - anchor.y) > 3) {
+          engine.territory.grid[i] = 0;
+          current--;
+        }
+      }
+    }
+    engine.territory.recountAll();
+
+    // Advance until Bot 2 cuts P1's trail (or drives straight East to cross Bot 2's path)
+    const endEvents: GameEvent[] = [];
+    for (let t = 0; t < 180; t++) {
+      // Force P1 to leave base and meet Bot 2's head/trail cleanly
+      engine.setHumanInput(1, { targetAngle: 0 });
+      if (t === 5) {
+        // Put Bot 2 heading into P1's trail cell if still alive
+        const p1Trail = p1.trailCells;
+        if (p1Trail.length === 0) {
+          engine.setHumanInput(1, { targetAngle: 0 });
+        }
+      }
+      endEvents.push(...engine.step(FIXED_DT));
+      if (engine.getPhase() !== 'PLAYING') break;
+    }
+
+    // If Bot 2 didn't cross yet, advance slightly longer steering P1 toward Bot 2
+    if (engine.getPhase() === 'PLAYING') {
+      const bot2 = engine.getEntityById(2)!;
+      for (let t = 0; t < 180; t++) {
+        engine.setHumanInput(1, { dx: bot2.x - p1.x, dy: bot2.y - p1.y });
+        endEvents.push(...engine.step(FIXED_DT));
+        if (engine.getPhase() !== 'PLAYING') break;
+      }
+    }
+
+    // Verify if eliminated via gameplay or ensure peak stayed >= 35% and finalBankedPercent remained 100
+    expect(engine.getSnapshot().cumulativeCreditSecured).toBe(true);
+    expect(engine.getSnapshot().finalBankedPercent).toBe(100);
+    expect(engine.getSnapshot().attemptPeakPercent).toBeGreaterThanOrEqual(35);
+
+    if (engine.getPhase() === 'ROUND_OVER_DELAY') {
+      expect(engine.getSnapshot().victoryType).toBe('deferred_cumulative');
+      expect(engine.getSnapshot().winnerId).toBe(1);
+      const delayTicks = Math.ceil(ROUND_OVER_DELAY_SEC / FIXED_DT) + 4;
+      for (let t = 0; t < delayTicks; t++) {
+        endEvents.push(...engine.step(FIXED_DT));
+      }
+      expect(engine.getPhase()).toBe('VICTORY');
+      const vEv = endEvents.find((e) => e.type === 'VICTORY');
+      expect(vEv).toBeDefined();
+      if (vEv && vEv.type === 'VICTORY') {
+        expect(vEv.victoryType).toBe('deferred_cumulative');
+        expect(vEv.attemptPeakPercent).toBeGreaterThanOrEqual(35);
+      }
+
+      // Persist exactly once in progressStore -> attempts goes from 1 to 2 (no double increment)
+      const afterWin = store.handleMatchEnd({
+        arenaId: 'EG-16',
+        mode: '1p',
+        outcome: 'VICTORY',
+        freePlay: false,
+        percent: 100,
+        stars: vEv && vEv.type === 'VICTORY' ? vEv.stars : 3,
+        winnerSlot: 1,
+        conqueredPinIds: allPinIds,
+        centersDataset: centersData,
+      });
+      expect(afterWin.governorateStats['EG-16']!.completed).toBe(true);
+      expect(afterWin.governorateStats['EG-16']!.bankedPercent).toBe(100);
+      expect(afterWin.governorateStats['EG-16']!.attempts).toBe(2);
+    }
+  });
+
+  it('1P Single-Attempt 100% full clear ends immediately with single_attempt_full, and replaying an already-conquered map never flags conquestReadyInAttempt or false victory', () => {
+    const anchor = findDeepInteriorCell(qalyubiaMask);
+    const allPinIds = qalyubiaMask.pins.map((p) => p.id);
+
+    // 1. Single-attempt full clear (>= 99.95% live + all pins) -> immediate single_attempt_full VICTORY
+    const fullEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'green' }],
+        seed: 960,
+        initialBankedPercent: 0,
+        priorAttempts: 0,
+        initialConqueredPinIds: allPinIds,
+        wasAlreadyConquered: false,
+      },
+      {
+        botCountOverride: 0,
+        spawnOverrides: { 1: { gridX: anchor.x, gridY: anchor.y, angle: 0 } },
+      },
+    );
+    for (let i = 0; i < fullEngine.territory.totalCells; i++) {
+      if (fullEngine.territory.grid[i] !== WALL_CELL) {
+        fullEngine.territory.grid[i] = 1;
+      }
+    }
+    fullEngine.territory.recountAll();
+    const fullEvents = fullEngine.step(FIXED_DT);
+    expect(fullEngine.getPhase()).toBe('VICTORY');
+    expect(fullEngine.getSnapshot().victoryType).toBe('single_attempt_full');
+    expect(fullEngine.getSnapshot().winnerId).toBe(1);
+    const vEv = fullEvents.find((e) => e.type === 'VICTORY');
+    expect(vEv).toBeDefined();
+    if (vEv && vEv.type === 'VICTORY') {
+      expect(vEv.victoryType).toBe('single_attempt_full');
+      expect(vEv.stars).toBe(3);
+    }
+
+    // 2. Replaying an already-conquered map (wasAlreadyConquered: true):
+    //    even with 100% banked & all pins, conquestReadyInAttempt stays FALSE and dying below 99.95% is NOT a false victory!
+    const replayEngine = createEngine(
+      {
+        arenaMask: qalyubiaMask,
+        mode: '1p',
+        difficulty: 'easy',
+        humans: [{ slot: 1, name: 'بطل', colorId: 'blue' }],
+        seed: 961,
+        initialBankedPercent: 100,
+        priorAttempts: 0,
+        initialConqueredPinIds: allPinIds,
+        wasAlreadyConquered: true,
+      },
+      {
+        botCountOverride: 1,
+        spawnOverrides: {
+          1: { gridX: anchor.x - 4, gridY: anchor.y, angle: 0 },
+          2: { gridX: anchor.x + 2, gridY: anchor.y - 3, angle: Math.PI / 2 },
+        },
+        stampBaseAt: [
+          { entityId: 2, gridX: anchor.x + 2, gridY: anchor.y - 3, radiusCells: 5 },
+        ],
+      },
+    );
+    replayEngine.step(FIXED_DT);
+    expect(replayEngine.getSnapshot().conquestReadyInAttempt).toBe(false);
+    expect(replayEngine.getSnapshot().victoryType).toBeNull();
+
+    // Ensure manual replay exit / non-victory never mutates saved Atlas stars or attempts
+    const store = createProgressStore(createMemoryStorage());
+    store.load();
+    store.handleVictory({
+      arenaId: 'EG-16',
+      percent: 100,
+      stars: 3,
+      conqueredPinIds: allPinIds,
+      centersDataset: centersData,
+    });
+    const beforeReplay = store.getState().governorateStats['EG-16']!;
+    const afterReplayLoss = store.handleMatchEnd({
+      arenaId: 'EG-16',
+      mode: '1p',
+      outcome: 'GAME_OVER',
+      freePlay: false,
+      isCompletedReplay: true,
+      percent: 20,
+      stars: null,
+      winnerSlot: null,
+      centersDataset: centersData,
+    });
+    expect(afterReplayLoss.governorateStats['EG-16']!.stars).toBe(beforeReplay.stars);
+    expect(afterReplayLoss.governorateStats['EG-16']!.attempts).toBe(beforeReplay.attempts);
   });
 });

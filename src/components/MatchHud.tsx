@@ -76,6 +76,8 @@ export interface HudSnapshot {
   totalPins: number;
   bankedPercent: number;
   currentAttemptPercent: number;
+  cumulativeCreditSecured: boolean;
+  conquestReadyInAttempt: boolean;
   leaderboard: HudLeaderboardRow[];
   p1: HudPlayerSummary;
   p2: HudPlayerSummary | null;
@@ -211,15 +213,20 @@ export default function MatchHud({
   const isPaused = hud.phase === 'PAUSED';
   const pinTerm = hud.isFullEgypt ? 'العواصم' : 'المراكز';
   const remainingTerm = hud.isFullEgypt ? 'العواصم المتبقية' : 'المراكز المتبقية';
-  const rawTotalPercent = hud.bankedPercent + hud.currentAttemptPercent;
+  const rawTotalPercent = hud.cumulativeCreditSecured
+    ? 100
+    : Math.min(100, hud.bankedPercent + hud.currentAttemptPercent);
   const displayTotalPercent = formatConquestDisplayPercent(rawTotalPercent);
-  const hasFullPercent = rawTotalPercent >= VICTORY_PERCENT_EPSILON;
+  const displayAttemptPercent = formatConquestDisplayPercent(hud.currentAttemptPercent);
+  const hasFullPercent =
+    hud.cumulativeCreditSecured || rawTotalPercent >= VICTORY_PERCENT_EPSILON;
   const hasAllPins = hud.totalPins === 0 || hud.remainingPins.length === 0;
-  const bankedBarPct = Math.max(0, Math.min(100, hud.bankedPercent));
-  const liveBarPct = Math.max(
-    0,
-    Math.min(100 - bankedBarPct, hud.currentAttemptPercent),
-  );
+  const bankedBarPct = hud.cumulativeCreditSecured
+    ? 100
+    : Math.max(0, Math.min(100, hud.bankedPercent));
+  const liveBarPct = hud.cumulativeCreditSecured
+    ? 0
+    : Math.max(0, Math.min(100 - bankedBarPct, hud.currentAttemptPercent));
 
   // Close popover if match pauses/ends or all pins are conquered
   useEffect(() => {
@@ -643,18 +650,19 @@ export default function MatchHud({
 
               {/* Clean Two-Segment Banked Conquest Credit Bar */}
               <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-black sm:text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-black sm:text-xs">
                   <span
                     data-testid="hud-banked-label"
                     className={hasFullPercent ? 'text-[#009E36]' : 'text-slate-800'}
                   >
                     رصيد الفتح: {displayTotalPercent}%{hasFullPercent ? ' ✓' : ''}
                   </span>
-                  {hud.currentAttemptPercent >= 0.5 && !hasFullPercent && (
-                    <span className="text-[10px] font-black text-[#007BFF]">
-                      +{Math.floor(hud.currentAttemptPercent)}%
-                    </span>
-                  )}
+                  <span
+                    data-testid="hud-attempt-label"
+                    className="text-[10px] font-black text-[#007BFF] sm:text-[11px]"
+                  >
+                    المحاولة: {displayAttemptPercent}%
+                  </span>
                 </div>
                 <div
                   data-testid="hud-banked-bar"

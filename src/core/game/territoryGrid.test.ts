@@ -6,6 +6,7 @@ import {
   buildGovernorateArenaMask,
   NEUTRAL_CELL,
   WALL_CELL,
+  type ArenaMask,
 } from '../map/arenaMask';
 import { TerritoryGrid } from './territoryGrid';
 
@@ -86,9 +87,11 @@ describe('TerritoryGrid — Zero-Allocation Hybrid Flood Fill on Real EG-16 Mask
     }
   });
 
-  it('captures the smaller coastal pocket when bridging coast-to-coast against WALL = 255', () => {
+  it('does NOT capture either side when bridging coast-to-coast across WALL = 255 (captures ONLY the trail strip)', () => {
     const tg = new TerritoryGrid(qalyubiaMask);
     const ownerId = 1;
+    const northRivalId = 2;
+    const southRivalId = 3;
 
     // Find a horizontal scanline near the northern tip of EG-16 that spans coast-to-coast
     // cleanly with a smaller pocket above and a much larger landmass below.
@@ -119,6 +122,21 @@ describe('TerritoryGrid — Zero-Allocation Hybrid Flood Fill on Real EG-16 Mask
 
     expect(bridgeY).toBeGreaterThan(0);
 
+    // Place rival bases safely north & south of the bridge
+    const northIdx = tg.grid.findIndex((v, i) => {
+      const y = Math.floor(i / tg.width);
+      return v === NEUTRAL_CELL && y < bridgeY - 2;
+    });
+    const southIdx = tg.grid.findIndex((v, i) => {
+      const y = Math.floor(i / tg.width);
+      return v === NEUTRAL_CELL && y > bridgeY + 10;
+    });
+    expect(northIdx).toBeGreaterThan(-1);
+    expect(southIdx).toBeGreaterThan(-1);
+    tg.grid[northIdx] = northRivalId;
+    tg.grid[southIdx] = southRivalId;
+    tg.recountAll();
+
     // Paint a coast-to-coast trail across bridgeY
     const trail: number[] = [];
     for (let x = xStart; x <= xEnd; x++) {
@@ -126,13 +144,128 @@ describe('TerritoryGrid — Zero-Allocation Hybrid Flood Fill on Real EG-16 Mask
       trail.push(idx);
       tg.writeTrailCell(ownerId, idx);
     }
+    const trailLen = trail.length;
 
-    const res = tg.captureTerritory(ownerId, trail, [ownerId]);
+    const res = tg.captureTerritory(ownerId, trail, [ownerId, northRivalId, southRivalId]);
 
-    // The smaller northern coastal pocket must be captured, while the large southern mainland remains neutral
-    expect(res.cellsGained).toBeGreaterThan(playableAbove);
-    expect(tg.getOwnedCount(ownerId)).toBeLessThan(tg.totalPlayableCells * 0.4);
-    expect(tg.getOwnedCount(NEUTRAL_CELL)).toBeGreaterThan(tg.totalPlayableCells * 0.6);
+    // STRICT Own-Cells-Only rule: ONLY the trail strip is captured; BOTH sides stay completely untouched!
+    expect(res.cellsGained).toBe(trailLen);
+    expect(tg.getOwnedCount(ownerId)).toBe(trailLen);
+    expect(tg.grid[northIdx]).toBe(northRivalId);
+    expect(tg.grid[southIdx]).toBe(southRivalId);
+    expect(res.zeroTerritoryEntityIds).toEqual([]);
+  });
+
+  it('does NOT capture either side on a rectangular border-to-border split or corner cut without border ownership', () => {
+    const w = 30;
+    const h = 30;
+    const cells = new Uint8Array(w * h); // All playable NEUTRAL
+    const wallDist = new Uint8Array(w * h);
+    wallDist.fill(1);
+    const rectMask: ArenaMask = {
+      metadata: {
+        mode: 'governorate',
+        arenaId: 'TEST-RECT',
+        nameAr: 'اختبار',
+        bounds: { minLat: 0, maxLat: 1, minLng: 0, maxLng: 1 },
+      },
+      width: w,
+      height: h,
+      cellSize: 12,
+      worldSize: w * 12,
+      cells,
+      wallDist,
+      totalPlayableCells: w * h,
+      humanSpawns: [{ x: 10, y: 15 }, { x: 20, y: 15 }],
+      botSpawns: [],
+      pins: [],
+    };
+
+    const tg = new TerritoryGrid(rectMask);
+    const ownerId = 1;
+    const leftRival = 2;
+    const rightRival = 3;
+    tg.grid[tg.cellIndex(5, 15)] = leftRival;
+    tg.grid[tg.cellIndex(25, 15)] = rightRival;
+    tg.recountAll();
+
+    // Vertical split from y = 0 to y = h - 1 across x = 15
+    const splitTrail: number[] = [];
+    for (let y = 0; y < h; y++) {
+      const idx = tg.cellIndex(15, y);
+      splitTrail.push(idx);
+      tg.writeTrailCell(ownerId, idx);
+    }
+    const splitRes = tg.captureTerritory(ownerId, splitTrail, [ownerId, leftRival, rightRival]);
+    expect(splitRes.cellsGained).toBe(h);
+    expect(tg.grid[tg.cellIndex(5, 15)]).toBe(leftRival);
+    expect(tg.grid[tg.cellIndex(25, 15)]).toBe(rightRival);
+    expect(splitRes.zeroTerritoryEntityIds).toEqual([]);
+
+    // Corner cut from (0, 6) diagonally to (6, 0) WITHOUT owning the corner borders
+    const cornerRival = 4;
+    tg.grid[tg.cellIndex(2, 2)] = cornerRival;
+    tg.recountAll();
+    const cornerTrail: number[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const idx = tg.cellIndex(k, 6 - k);
+      cornerTrail.push(idx);
+      tg.writeTrailCell(ownerId, idx);
+    }
+    const cornerRes = tg.captureTerritory(ownerId, cornerTrail, [ownerId, cornerRival]);
+    // Because 4-way BFS flows around (0,0) through the perimeter, corner (2,2) stays open & untouched
+    expect(cornerRes.cellsGained).toBe(7);
+    expect(tg.grid[tg.cellIndex(2, 2)]).toBe(cornerRival);
+    expect(cornerRes.zeroTerritoryEntityIds).toEqual([]);
+  });
+
+  it('keeps an 8-way diagonal diamond encirclement watertight (zero diagonal leak) and supports border-hugging 100% full clear', () => {
+    // 1. Watertight 8-way diagonal trail diamond on EG-16
+    const tg = new TerritoryGrid(qalyubiaMask);
+    const center = findDeepInteriorAnchor();
+    const ownerId = 1;
+    const trappedId = 2;
+    const r = 6;
+    tg.grid[tg.cellIndex(center.x, center.y)] = trappedId;
+    tg.recountAll();
+
+    const diamondTrail: number[] = [];
+    const seen = new Set<number>();
+    const addDiamond = (x: number, y: number) => {
+      const idx = tg.cellIndex(x, y);
+      if (!seen.has(idx) && tg.grid[idx] !== WALL_CELL) {
+        seen.add(idx);
+        diamondTrail.push(idx);
+        tg.writeTrailCell(ownerId, idx);
+      }
+    };
+    // Pure diagonal edges (Manhattan distance === r): neighbors are ONLY 8-way adjacent!
+    for (let i = 0; i <= r; i++) {
+      addDiamond(center.x + i, center.y - r + i);
+      addDiamond(center.x + r - i, center.y + i);
+      addDiamond(center.x - i, center.y + r - i);
+      addDiamond(center.x - r + i, center.y - i);
+    }
+
+    const dRes = tg.captureTerritory(ownerId, diamondTrail, [ownerId, trappedId]);
+    expect(dRes.zeroTerritoryEntityIds).toContain(trappedId);
+    expect(tg.grid[tg.cellIndex(center.x, center.y)]).toBe(ownerId);
+    expect(tg.grid[tg.cellIndex(center.x + 2, center.y + 1)]).toBe(ownerId);
+    expect(tg.grid[tg.cellIndex(center.x + r + 1, center.y)]).toBe(NEUTRAL_CELL);
+    expect(dRes.cellsGained).toBeGreaterThan(r * r);
+
+    // 2. Border-hugging full own-cell encirclement on EG-16 reaches 100% (>= 99.95%)!
+    const tgFull = new TerritoryGrid(qalyubiaMask);
+    const boundaryTrail: number[] = [];
+    for (let i = 0; i < tgFull.totalCells; i++) {
+      if (tgFull.grid[i] === WALL_CELL) continue;
+      if (tgFull.wallDist[i] === 1) {
+        boundaryTrail.push(i);
+        tgFull.writeTrailCell(ownerId, i);
+      }
+    }
+    tgFull.captureTerritory(ownerId, boundaryTrail, [ownerId]);
+    expect(tgFull.getOwnedCount(ownerId)).toBe(tgFull.totalPlayableCells);
   });
 
   it('captures a giant > 50% interior loop regardless of exceeding half the arena', () => {
